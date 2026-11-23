@@ -14,6 +14,9 @@ Read this file first. Keep it current: it is the hand-off between sessions.
 1. **Never name the reference application** anywhere in the repository: code, comments, docs,
    file names, test names, commit messages. Say "the reference application". A committed hook in
    `.githooks/` (enabled with `git config core.hooksPath .githooks`) rejects such commits.
+   Exception (user decision, 2026-11-23): GitHub issue and pull-request comments may use the
+   name when the person who opened that issue or PR wrote it there themselves. This covers
+   comments only: never put the name in anything committed.
 2. **Clean-room, no copied assets.** Never copy the reference application's icons, images,
    sample projects, file formats, help text or proprietary data tables. All UI art is drawn in
    code. Engineering data must come from public sources (NRCS TR-55, NEH Part 630, WinTR-55
