@@ -201,6 +201,21 @@ pub struct Pond {
     /// The pond estimator's inputs, when the storage was estimated from a drawn footprint.
     #[serde(default)]
     pub estimate: Option<crate::drawing::PondEstimate>,
+    /// Negligible storage (a catch basin, manhole or flow splitter): outflow equals inflow and
+    /// the headwater is where the outlets pass it (issue #8). Storage volumes are kept, unused.
+    #[serde(default)]
+    pub zero_storage: bool,
+}
+
+impl Pond {
+    /// The pond as it is routed: without its storage when it has negligible storage.
+    pub fn routed(&self) -> std::borrow::Cow<'_, Pond> {
+        if self.zero_storage && !self.storage.is_empty() {
+            std::borrow::Cow::Owned(Pond { storage: PondStorage::default(), ..self.clone() })
+        } else {
+            std::borrow::Cow::Borrowed(self)
+        }
+    }
 }
 
 /// A free-text (and optional image) annotation on the diagram.

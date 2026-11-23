@@ -594,6 +594,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
     let mut cols: Vec<Vec<f64>> = Vec::new();
     match &node.data {
         NodeData::Pond(pond) => {
+            let pond = &*pond.routed();
             let bottom = wavestorm_core::calc::pond_bottom(pond);
             let peak = match &r.detail {
                 Detail::Pond(d) => d.peak_elevation,

@@ -141,6 +141,7 @@ pub fn sample_project() -> Project {
             large_units: false,
             chamber: None,
             estimate: None,
+            zero_storage: false,
         });
     }
 

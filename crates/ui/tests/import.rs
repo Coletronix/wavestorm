@@ -220,3 +220,45 @@ fn importing_a_missing_storm_fixes_the_open_project() {
     assert!(app.doc().project.storms.iter().any(|s| s.name == "Later 3-hr"), "storm adopted");
     assert!(!has_595(app), "{:?}", app.doc().results.messages);
 }
+
+#[test]
+fn what_an_interchange_file_does_not_bring_across_is_listed() {
+    // Issue #8: a catch basin's negligible-storage setting was dropped without a word.
+    let _serial = serial();
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .build_ui_state(|ui, app: &mut WaveStormApp| app.draw(ui), WaveStormApp::headless());
+    h.run_steps(2);
+    let header = format!("[{}{}]", "Hydr", "oCAD");
+    let text = [
+        header.as_str(),
+        "FileUnits=English",
+        "[NODE]",
+        "Number=1P",
+        "Type=Pond",
+        "XYPos=0 0",
+        "Storage=Negligible",
+        "[STORAGE]",
+        "[STAGE]",
+        "Elev=10",
+        "Area=100",
+        "[STAGE]",
+        "Elev=12",
+        "Area=400",
+    ]
+    .join("\r\n");
+    h.state_mut().platform.push(Incoming {
+        purpose: Purpose::OpenProject,
+        name: "basin.hcp".into(),
+        path: None,
+        bytes: text.into_bytes(),
+    });
+    h.run_steps(3);
+    let app = h.state_mut();
+    let report = app.doc().windows.iter().find_map(|w| match w {
+        Window::ImportReport(r) => Some(r.lines.clone()),
+        _ => None,
+    });
+    let lines = report.expect("the import report opens");
+    assert!(lines.iter().any(|l| l.starts_with("Node 1P") && l.contains("Storage=Negligible")), "{lines:?}");
+}

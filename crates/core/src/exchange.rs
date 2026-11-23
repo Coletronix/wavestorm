@@ -58,6 +58,13 @@ pub fn export_subareas(project: &Project) -> String {
 /// Replaces the sub-areas of subcatchments listed in `text` (created when missing).
 /// Returns (subcatchments created, subcatchments updated).
 pub fn import_subareas(project: &mut Project, text: &str) -> Result<(usize, usize), String> {
+    import_subareas_noted(project, text).map(|(c, u, _)| (c, u))
+}
+
+/// [`import_subareas`], also saying what was assumed or left alone (area units taken from the
+/// project, locked subcatchments not changed), so nothing happens without the user being told.
+pub fn import_subareas_noted(project: &mut Project, text: &str) -> Result<(usize, usize, Vec<String>), String> {
+    let mut notes = Vec::new();
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
     let header = lines.next().ok_or("empty file")?;
     let heads: Vec<String> = split_csv(header).into_iter().map(|h| h.to_ascii_lowercase()).collect();
@@ -77,6 +84,9 @@ pub fn import_subareas(project: &mut Project, text: &str) -> Result<(usize, usiz
     } else if area_head.contains("(m") {
         crate::units::FT_PER_M * crate::units::FT_PER_M
     } else {
+        notes.push(format!(
+            "The area column \"{area_head}\" names no unit (ac, sf, ha or m2): read in the project's area unit."
+        ));
         project.units.area_in(1.0)
     };
     let mut groups: Vec<(String, String, Vec<SubArea>)> = Vec::new();
@@ -106,6 +116,10 @@ pub fn import_subareas(project: &mut Project, text: &str) -> Result<(usize, usiz
             project.nodes.iter().find(|n| n.node_type() == NodeType::Subcat && n.number == number).map(|n| n.id);
         let id = match existing {
             Some(id) => {
+                if project.node(id).is_some_and(|n| n.locked) {
+                    notes.push(format!("Subcatchment {number}S is locked, so its sub-areas were not changed."));
+                    continue;
+                }
                 updated += 1;
                 id
             }
@@ -132,7 +146,7 @@ pub fn import_subareas(project: &mut Project, text: &str) -> Result<(usize, usiz
             }
         }
     }
-    Ok((created, updated))
+    Ok((created, updated, notes))
 }
 
 /// Adds every node of `other` to `project`, renumbering nodes whose labels clash and keeping
@@ -203,6 +217,14 @@ mod tests {
         assert_eq!(import_subareas(&mut q, &csv).unwrap(), (0, 1));
         assert!(import_subareas(&mut q, "a,b\n1,2").is_err());
         assert!(import_subareas(&mut q, "Subcatchment,Area (ac),CN\n1,x,70").is_err());
+        // What is assumed or left alone is said.
+        assert_eq!(import_subareas_noted(&mut q, &csv).unwrap().2, Vec::<String>::new());
+        q.nodes[0].locked = true;
+        let (c, u, notes) = import_subareas_noted(&mut q, &csv).unwrap();
+        assert_eq!((c, u), (0, 0));
+        assert!(notes.iter().any(|n| n.contains("is locked")), "{notes:?}");
+        let (_, _, notes) = import_subareas_noted(&mut q, "Subcatchment,Area,CN\n9,1,70").unwrap();
+        assert!(notes.iter().any(|n| n.contains("names no unit")), "{notes:?}");
     }
 
     #[test]

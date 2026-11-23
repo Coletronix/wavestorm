@@ -239,6 +239,13 @@ pub type CsvColumns = (Vec<f64>, Vec<(String, Vec<f64>)>);
 /// Parses a hydrograph CSV: first column time (hours/minutes/seconds in the heading), further
 /// columns are named hydrographs in cfs or cms. Returns (times in hours, named columns in cfs).
 pub fn parse_csv(text: &str) -> Result<CsvColumns, String> {
+    parse_csv_noted(text).map(|(c, _)| c)
+}
+
+/// [`parse_csv`], also saying what was assumed or could not be read (units taken by default,
+/// rows skipped, cells read as zero), so nothing is converted without the user being told.
+pub fn parse_csv_noted(text: &str) -> Result<(CsvColumns, Vec<String>), String> {
+    let mut notes = Vec::new();
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.chars().all(|c| c == ','));
     let header = lines.next().ok_or("empty file")?;
     let heads: Vec<String> = header.split(',').map(|s| s.trim().trim_matches('"').to_string()).collect();
@@ -252,24 +259,61 @@ pub fn parse_csv(text: &str) -> Result<CsvColumns, String> {
         } else if h.contains("sec") {
             1.0 / 3600.0
         } else {
+            if !h.contains("hour") && !h.contains("hr") {
+                notes.push(format!("The time column \"{}\" names no unit: read as hours.", heads[0]));
+            }
             1.0
         }
     };
-    let flow_scale: Vec<f64> =
-        heads[1..].iter().map(|h| if h.to_ascii_lowercase().contains("cms") { 35.314_666_7 } else { 1.0 }).collect();
+    let flow_scale: Vec<f64> = heads[1..]
+        .iter()
+        .map(|h| {
+            let l = h.to_ascii_lowercase();
+            if l.contains("cms") {
+                35.314_666_7
+            } else {
+                if !l.contains("cfs") {
+                    notes.push(format!("The flow column \"{h}\" names no unit: read as cfs."));
+                }
+                1.0
+            }
+        })
+        .collect();
     let names: Vec<String> = heads[1..].iter().map(|h| h.split('(').next().unwrap_or(h).trim().to_string()).collect();
     let mut times = Vec::new();
     let mut cols: Vec<Vec<f64>> = vec![Vec::new(); names.len()];
-    for line in lines {
+    let mut zeroed = vec![0usize; names.len()];
+    let mut skipped = Vec::new();
+    for (k, line) in lines.enumerate() {
         let cells: Vec<&str> = line.split(',').map(str::trim).collect();
         let Some(t) = cells.first().and_then(|c| c.trim_matches('"').parse::<f64>().ok()) else {
             // A second heading line (units) is allowed.
+            if k > 0 {
+                skipped.push(line.to_string());
+            }
             continue;
         };
         times.push(t * time_scale);
         for (j, col) in cols.iter_mut().enumerate() {
-            let v = cells.get(j + 1).and_then(|c| c.trim_matches('"').parse::<f64>().ok()).unwrap_or(0.0);
-            col.push(v * flow_scale.get(j).copied().unwrap_or(1.0));
+            let v = cells.get(j + 1).and_then(|c| c.trim_matches('"').parse::<f64>().ok());
+            if v.is_none()
+                && let Some(z) = zeroed.get_mut(j)
+            {
+                *z += 1;
+            }
+            col.push(v.unwrap_or(0.0) * flow_scale.get(j).copied().unwrap_or(1.0));
+        }
+    }
+    if !skipped.is_empty() {
+        notes.push(format!(
+            "{} row(s) without a time were skipped, the first: \"{}\".",
+            skipped.len(),
+            skipped.first().map(String::as_str).unwrap_or_default()
+        ));
+    }
+    for (name, n) in names.iter().zip(&zeroed) {
+        if *n > 0 {
+            notes.push(format!("{n} value(s) in column \"{name}\" were blank or not numbers: read as 0."));
         }
     }
     if times.len() < 2 {
@@ -278,7 +322,7 @@ pub fn parse_csv(text: &str) -> Result<CsvColumns, String> {
     if times.windows(2).any(|w| w[1] < w[0]) {
         return Err("time values must increase".into());
     }
-    Ok((times, names.into_iter().zip(cols).collect()))
+    Ok(((times, names.into_iter().zip(cols).collect()), notes))
 }
 
 /// Fills blank entries that lie between two entered values by linear interpolation by index.
@@ -349,6 +393,16 @@ mod tests {
         assert!((cols[1].1[1] - 35.3146667).abs() < 1e-6);
         assert!(parse_csv("").is_err());
         assert!(parse_csv("t,q\n1,2\n0,3\n").is_err());
+        // Units heading row: allowed. Assumed units, skipped rows and zeroed cells: all said.
+        let ((_, cols), notes) = parse_csv_noted("Time (hours),Q (cfs)\nhr,cfs\n0,0\n1,n/a\ntotal,9\n2,0\n").unwrap();
+        assert_eq!(cols[0].1, vec![0.0, 0.0, 0.0]);
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("1 row(s) without a time were skipped, the first: \"total,9\""));
+        assert!(notes[1].contains("1 value(s) in column \"Q\""));
+        let (_, notes) = parse_csv_noted("t,q\n0,1\n1,2\n").unwrap();
+        assert!(notes.iter().any(|n| n.contains("read as hours")) && notes.iter().any(|n| n.contains("read as cfs")));
+        let (_, notes) = parse_csv_noted(csv).unwrap();
+        assert_eq!(notes, vec!["The flow column \"2-year\" names no unit: read as cfs.".to_string()]);
     }
 
     #[test]

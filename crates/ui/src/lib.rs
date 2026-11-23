@@ -519,6 +519,23 @@ impl WaveStormApp {
         self.net.start(ctx, fetch);
     }
 
+    /// Lists what reading `file` assumed, skipped or did not use in the Import Report window:
+    /// never only on the status line, where it is easily missed (issue #8).
+    fn import_notes(&mut self, file: &str, notes: Vec<String>, hcp: bool) {
+        if notes.is_empty() || self.docs.is_empty() {
+            return;
+        }
+        self.status =
+            format!("{} ({} import note{})", self.status, notes.len(), if notes.len() == 1 { "" } else { "s" });
+        let doc = self.doc();
+        doc.windows.retain(|w| !matches!(w, Window::ImportReport(_)));
+        doc.windows.push(Window::ImportReport(dialogs::misc::ImportReportState {
+            file: file.to_string(),
+            lines: notes,
+            hcp,
+        }));
+    }
+
     fn handle_incoming(&mut self, _ctx: &egui::Context, item: Incoming) -> Result<(), String> {
         match item.purpose {
             Purpose::OpenProject => {
@@ -553,10 +570,7 @@ impl WaveStormApp {
                 self.docs.push(doc);
                 self.active = self.docs.len() - 1;
                 self.status = format!("Opened {}", item.name);
-                if !warnings.is_empty() {
-                    self.status =
-                        format!("Opened {} ({} import warnings: {})", item.name, warnings.len(), warnings.join("; "));
-                }
+                self.import_notes(&item.name, warnings, is_hcp);
             }
             Purpose::MergeProject => {
                 let text = String::from_utf8(item.bytes)
@@ -602,10 +616,12 @@ impl WaveStormApp {
             Purpose::RainLib => self.status = library::import(&item.name, &item.bytes)?,
             Purpose::ImportSubareas => {
                 let text = String::from_utf8_lossy(&item.bytes).into_owned();
-                let mut result = Ok((0, 0));
-                self.doc().edit("Import Sub-Areas", |p| result = wavestorm_core::exchange::import_subareas(p, &text));
-                let (created, updated) = result?;
+                let mut result = Ok((0, 0, Vec::new()));
+                self.doc()
+                    .edit("Import Sub-Areas", |p| result = wavestorm_core::exchange::import_subareas_noted(p, &text));
+                let (created, updated, notes) = result?;
                 self.status = format!("Imported sub-areas: {created} subcatchments added, {updated} updated");
+                self.import_notes(&item.name, notes, false);
             }
             Purpose::Underlay => {
                 let pages = underlay::page_count(&item.bytes);
@@ -672,21 +688,25 @@ impl WaveStormApp {
             }
             Purpose::LinkCsv => {
                 let text = String::from_utf8_lossy(&item.bytes).into_owned();
-                let (times, columns) = wavestorm_core::link::parse_csv(&text)?;
+                let ((times, columns), notes) = wavestorm_core::link::parse_csv_noted(&text)?;
                 let sel = self.doc().selection.first().copied();
                 let doc = self.doc();
-                if let Some(id) = sel {
-                    doc.edit("Link Import", |p| {
-                        if let Some(Node { data: NodeData::Link(l), .. }) = p.node_mut(id) {
-                            l.source = wavestorm_core::link::LinkSource::Table {
-                                name: item.name.clone(),
-                                times,
-                                columns,
-                                selected: None,
-                            };
-                        }
-                    });
-                }
+                let link = sel.filter(|id| matches!(doc.project.node(*id).map(|n| &n.data), Some(NodeData::Link(_))));
+                let Some(id) = link else {
+                    return Err(format!("{} was not loaded: select one link node first.", item.name));
+                };
+                doc.edit("Link Import", |p| {
+                    if let Some(Node { data: NodeData::Link(l), .. }) = p.node_mut(id) {
+                        l.source = wavestorm_core::link::LinkSource::Table {
+                            name: item.name.clone(),
+                            times,
+                            columns,
+                            selected: None,
+                        };
+                    }
+                });
+                self.status = format!("Loaded {}", item.name);
+                self.import_notes(&item.name, notes, false);
             }
         }
         Ok(())

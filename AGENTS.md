@@ -42,6 +42,13 @@ Read this file first. Keep it current: it is the hand-off between sessions.
 6. Commit each major feature. Commit messages end with the co-author line the session asks for.
 7. **Edit files with the editor tools** (Edit/Write), never with Python or sed scripts, so every
    change is a reviewable diff. Scripts are fine for analysis in the gitignored research folder.
+8. **Never convert silently** (user rule, 2026-11-23, issue #8). Whenever reading a file (or
+   any outside data) drops, ignores, defaults or reinterprets something, the user is told or
+   asked: importers return notes/warnings, and the app lists them in the Import Report window
+   (`WaveStormApp::import_notes`), never only on the status line. In `core::hcp` a value the
+   reader does not understand must stay untaken (`Rec::num/nums/flag/parsed` leave unparsable
+   values alone) so `report_unused` lists it; a key read with `Rec::get` or kept on purpose
+   goes in `understood`. Saving goes the other way through `hcp_check::losses`/`SavePrompt`.
 
 ## 2. Workspace
 
@@ -507,6 +514,15 @@ Keep this section updated at the end of every session.
   backgrounds vanishing (2026-11-13): projects opened from `.hcp` were saved back to `.hcp`.
   Imported `.hcp` files must report no losses (checked in `hcp::tests::round_trip_is_stable`).
   `tests/save_warnings.rs`.
+- Zero-storage ponds (issue #8, 2026-11-23): `Pond::zero_storage` ("Zero storage (catch basin,
+  manhole, flow splitter)" on the Storage tab) routes the pond through `Pond::routed()`, a
+  copy without storage, so outflow = inflow and the headwater comes from the outlets; the
+  volumes are kept. calc, profile, reports and the rating tab use `routed()`. A pond with no
+  volumes was already routed this way. The reference application has the same option ("zero
+  storage" vs "Detention Pond", per its public storm-sewer and flow-diversion pages), but the
+  `.hcp` key it writes is unknown (no sample file): such a file's key is now listed in the
+  Import Report rather than dropped, and an `.hcp` save of a zero-storage pond that has
+  volumes reports the setting as lost. Open: map the key on import/export once a sample shows it.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.

@@ -110,6 +110,7 @@ fn network() -> (Project, NodeId, NodeId) {
         large_units: true,
         chamber: None,
         estimate: None,
+        zero_storage: false,
     });
     (p, reach, pond)
 }

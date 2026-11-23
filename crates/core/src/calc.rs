@@ -394,7 +394,7 @@ fn run_nodes(
             }
             NodeData::Pond(pond) => {
                 let mut msgs = Vec::new();
-                let mut res = route_pond(project, node, pond, &inflow, prev.unwrap_or(r), &mut msgs);
+                let mut res = route_pond(project, node, &pond.routed(), &inflow, prev.unwrap_or(r), &mut msgs);
                 r.messages.extend(msgs);
                 res.inflow_area = area;
                 res.impervious_area = imp;
@@ -1400,6 +1400,28 @@ mod tests {
             Some(Node { data: NodeData::Pond(pd), .. }) => pd,
             _ => panic!("not a pond"),
         }
+    }
+
+    #[test]
+    fn zero_storage_pond_passes_its_inflow_and_keeps_its_storage() {
+        // Issue #8: a catch basin with negligible storage.
+        let (mut p, _, pond) = project_with_pond();
+        let routed = calculate(&p);
+        let r = routed.node(pond).unwrap();
+        assert!(r.outflow.peak().value < 0.95 * r.inflow.peak().value, "the storage attenuates");
+
+        pond_mut(&mut p, pond).zero_storage = true;
+        let res = calculate(&p);
+        let r = res.node(pond).unwrap();
+        let (qin, qout) = (r.inflow.peak().value, r.outflow.peak().value);
+        assert!((qout - qin).abs() < 1e-6 * qin, "outflow {qout} = inflow {qin}");
+        let Detail::Pond(d) = &r.detail else { panic!() };
+        assert_eq!(d.peak_storage, 0.0);
+        // Above the lowest outlet, where the outlets pass the peak.
+        assert!(d.peak_elevation > pond_mut(&mut p, pond).devices[0].invert);
+        assert!(!pond_mut(&mut p, pond).storage.is_empty(), "the storage is kept");
+        let text = crate::report::node_summary(&p, &res, p.node(pond).unwrap()).join("\n");
+        assert!(text.contains("Zero storage: outflow = inflow (the defined storage is not used)"), "{text}");
     }
 
     #[test]

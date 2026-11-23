@@ -25,7 +25,17 @@ pub fn losses(project: &Project) -> Vec<String> {
         out.push("Ground elevations (terrain)".to_string());
     }
     let back = match crate::hcp::import_bytes(&crate::hcp::export_bytes(&p)) {
-        Ok((q, _)) => q,
+        Ok((mut q, _)) => {
+            // A pond with no storage passes its inflow either way.
+            for n in p.nodes.iter_mut().chain(q.nodes.iter_mut()) {
+                if let crate::project::NodeData::Pond(pond) = &mut n.data
+                    && pond.storage.is_empty()
+                {
+                    pond.zero_storage = false;
+                }
+            }
+            q
+        }
         Err(_) => {
             out.push("The project could not be read back from the interchange format".to_string());
             return out;
@@ -181,6 +191,7 @@ fn data_name(field: &str) -> String {
         "tc" => "Tc segments".into(),
         "devices" => "outlet devices".into(),
         "storage" => "storage".into(),
+        "zero_storage" => "zero-storage setting (its defined storage would be used)".into(),
         "section" => "cross-section".into(),
         other => pretty(other),
     }
@@ -262,5 +273,29 @@ mod tests {
         ] {
             assert!(l.iter().any(|x| x == want), "missing {want:?} in {l:?}");
         }
+    }
+
+    #[test]
+    fn zero_storage_is_reported_only_when_storage_would_be_used() {
+        use crate::project::NodeData;
+        use crate::storage::{CustomKind, StorageVolume, VolumeShape};
+        fn pond(p: &mut Project) -> &mut crate::project::Pond {
+            match &mut p.nodes[1].data {
+                NodeData::Pond(pond) => pond,
+                _ => panic!("not a pond"),
+            }
+        }
+        let mut p = plain();
+        // No storage: a zero-storage pond either way.
+        pond(&mut p).zero_storage = true;
+        assert_eq!(losses(&p), Vec::<String>::new());
+        let shape = VolumeShape::Custom {
+            kind: CustomKind::AreaPrismatic,
+            elevations: vec![10.0, 12.0],
+            values: vec![100.0, 400.0],
+        };
+        pond(&mut p).storage.volumes.push(StorageVolume::new("Sump", 10.0, shape));
+        let l = losses(&p);
+        assert!(l.iter().any(|x| x == "Pond zero-storage setting (its defined storage would be used) (1P)"), "{l:?}");
     }
 }

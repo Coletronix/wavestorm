@@ -249,6 +249,8 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
             ));
         }
         (NodeData::Pond(pond), Detail::Pond(d)) => {
+            let unused_storage = pond.zero_storage && !pond.storage.is_empty();
+            let pond = &*pond.routed();
             reach_header(&mut out, project, u, r, &results.event);
             for (k, name) in OUT_NAMES.iter().enumerate() {
                 if (r.routes[k].has_flow() || (k == 0 && pond.devices.iter().any(|_| true)))
@@ -263,6 +265,13 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
             }
             out.push(String::new());
             out.push(format!("Routing by {} method, {span}", s.pond_method.label()));
+            if pond.storage.is_empty() {
+                out.push(if unused_storage {
+                    "Zero storage: outflow = inflow (the defined storage is not used)".to_string()
+                } else {
+                    "Zero storage: outflow = inflow".to_string()
+                });
+            }
             if d.start_elevation > crate::calc::pond_bottom(pond) + 1e-9 {
                 out.push(format!(
                     "Starting Elev= {} Surf.Area= {} Storage= {}",

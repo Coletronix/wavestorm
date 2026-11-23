@@ -47,7 +47,9 @@ and it lets you build the model by drawing on a real, scaled map of the site.
 - Free and open source (MIT or Apache-2.0). No licence keys, no seat limits.
 - Opens and saves the `.hcp` interchange projects of a widely used commercial package. Settings
   WAVEStorm does not model are kept and written back unchanged (see
-  [File formats](#file-formats)).
+  [File formats](#file-formats)), and an Import Report lists every one of them, along with
+  anything assumed or read differently, so nothing changes without you knowing. Sub-area and
+  hydrograph CSV imports report their assumptions the same way.
 
 **Build the model by drawing on the site**
 - A background image or PDF with two-point scale calibration. Move and resize it on the
@@ -121,6 +123,8 @@ published results where possible (see [Methods and validation](#methods-and-vali
   - Storage from stage-area/stage-storage data, prismatoids, cones, pipes and arch chambers,
     with stone voids and embedded volumes.
   - A Chamber Wizard that lays out an underground chamber field.
+  - Zero-storage ponds for catch basins, manholes and flow splitters: outflow equals inflow
+    and the water level is where the outlets pass it.
 - Outlets: culverts (inlet/outlet control), orifices and grates, broad- and sharp-crested
   weirs, custom weirs, exfiltration, pumps, siphons, delayed gates and rating tables.
   Devices can be compounded.
@@ -156,7 +160,8 @@ published results where possible (see [Methods and validation](#methods-and-vali
 - Cut, copy and paste nodes with Ctrl+X/C/V (pasted at the pointer, routing between them
   kept, and between WAVEStorm windows through the system clipboard). A pasted copy takes the
   node and its data, not the outline, sub-areas or Tc path drawn for it. Right-click empty
-  diagram space for Paste, Create Here, Select All, Zoom All and Undo/Redo.
+  diagram space for Paste, Create Here, Select All, Zoom All and Undo/Redo. Text fields have
+  a right-click Cut / Copy / Paste / Select All menu.
 - A start page (New, Open, Open Sample Project, recent projects) when no project is open.
   Recent projects are also listed under Project > Open….
 - Import legacy TR-20 input decks, CSV import/export of sub-areas and hydrographs, and read

@@ -119,14 +119,42 @@ impl Rec {
         }
         v
     }
+    // Values that do not parse are left untaken, so they end up in the foreign data and are
+    // reported by `report_unused` instead of silently becoming a default. A blank value is
+    // taken: it means "none".
     fn num(&mut self, key: &str) -> Option<f64> {
-        self.take(key).and_then(|s| parse_num(&s))
+        let raw = self.get(key)?;
+        if raw.trim().is_empty() {
+            self.take(key);
+            return None;
+        }
+        let v = parse_num(raw)?;
+        self.take(key);
+        Some(v)
     }
     fn nums(&mut self, key: &str) -> Option<Vec<f64>> {
-        self.take(key).map(|s| parse_nums(&s))
+        let raw = self.get(key)?;
+        let v = parse_nums(raw);
+        if v.len() != raw.split_whitespace().count() {
+            return None;
+        }
+        self.take(key);
+        Some(v)
     }
     fn flag(&mut self, key: &str) -> Option<bool> {
-        self.take(key).map(|s| matches!(s.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "-1"))
+        let v = match self.get(key)?.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "-1" => true,
+            "false" | "0" | "no" | "" => false,
+            _ => return None,
+        };
+        self.take(key);
+        Some(v)
+    }
+    /// Takes `key` only when `parse` understands its value.
+    fn parsed<T>(&mut self, key: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let v = parse(self.get(key)?)?;
+        self.take(key);
+        Some(v)
     }
     /// Moves every untaken entry into `foreign` under `scope`.
     fn keep(self, foreign: &mut Vec<ForeignEntry>, scope: &str) {
@@ -269,8 +297,15 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
         };
     }
     if let Some(v) = head.take("PondMethod") {
-        project.settings.pond_method =
-            if v.to_ascii_lowercase().contains("dyn") { PondMethod::DynStorInd } else { PondMethod::StorInd };
+        let l = v.to_ascii_lowercase();
+        project.settings.pond_method = if l.contains("dyn") {
+            PondMethod::DynStorInd
+        } else {
+            if !l.contains("stor") {
+                warnings.push(format!("Unknown pond routing method \"{v}\"; using Stor-Ind"));
+            }
+            PondMethod::StorInd
+        };
     }
     if let Some(v) = head.take("UH") {
         project.settings.uh = v;
@@ -405,7 +440,124 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
             n.outflows = targets;
         }
     }
+    report_unused(&project, &mut warnings);
     Ok((project, warnings))
+}
+
+/// Says which values from the file the model does not use. They are kept (and written back on
+/// an `.hcp` save), but the calculation ignores them, so nothing in the file is dropped or
+/// replaced silently (issue #8: a pond's negligible-storage setting was).
+fn report_unused(project: &Project, warnings: &mut Vec<String>) {
+    let event_name = |scope: &str| {
+        let i: Option<usize> = scope.strip_prefix("EVENT:").and_then(|i| i.parse().ok());
+        i.and_then(|i| project.settings.events.get(i)).map(|e| e.name.clone()).unwrap_or_default()
+    };
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    let mut add = |owner: String, item: String| match groups.iter_mut().find(|(o, _)| *o == owner) {
+        Some((_, items)) => items.push(item),
+        None => groups.push((owner, vec![item])),
+    };
+    for f in &project.foreign {
+        if understood(&project.foreign, f, None) {
+            continue;
+        }
+        let owner = if f.scope.is_empty() {
+            "Project settings".to_string()
+        } else if f.scope.starts_with("EVENT:") {
+            format!("Event {}", event_name(&f.scope))
+        } else {
+            continue;
+        };
+        add(owner, format!("{}={}", f.key, f.value));
+    }
+    for n in &project.nodes {
+        let mut seen: Vec<(&str, &str)> = Vec::new();
+        for f in &n.foreign {
+            if understood(&n.foreign, f, Some(&n.data)) || seen.contains(&(f.scope.as_str(), f.key.as_str())) {
+                continue;
+            }
+            seen.push((&f.scope, &f.key));
+            // A repeated key (a table) is listed once, with its number of rows.
+            let rows = n.foreign.iter().filter(|e| e.scope == f.scope && e.key == f.key).count();
+            let what = if rows > 1 { format!("{} ({rows} rows)", f.key) } else { format!("{}={}", f.key, f.value) };
+            let item = match scope_name(&f.scope) {
+                Some(s) => format!("{s}: {what}"),
+                None => what,
+            };
+            add(format!("Node {}", n.label()), item);
+        }
+    }
+    for (owner, items) in groups {
+        warnings.push(format!(
+            "{owner}: not used by WAVEStorm (kept, and written back when saved as .hcp): {}",
+            items.join("; ")
+        ));
+    }
+}
+
+/// A plain name for a record scope within a node; `None` for the node's own header.
+fn scope_name(scope: &str) -> Option<String> {
+    let parts: Vec<&str> = scope.split(':').collect();
+    let n = |s: &str| s.parse::<usize>().map(|i| (i + 1).to_string()).unwrap_or_else(|_| s.to_string());
+    Some(match parts[..] {
+        [""] => return None,
+        ["AREA", k] => format!("area row {}", n(k)),
+        ["TC", k] => format!("Tc segment {}", n(k)),
+        ["STAGE", k] => format!("stage row {}", n(k)),
+        ["DEVICE", k] => format!("outlet device {}", n(k)),
+        ["STORAGE", k] => format!("storage volume {}", n(k)),
+        ["STORAGE", k, "STAGE", j] => format!("storage volume {} stage {}", n(k), n(j)),
+        _ => scope.to_string(),
+    })
+}
+
+/// Whether a kept entry is one the import understood (used through `Rec::get`, kept only so the
+/// file is written back exactly, or already reported with its own warning).
+fn understood(all: &[ForeignEntry], f: &ForeignEntry, data: Option<&NodeData>) -> bool {
+    let key = f.key.to_ascii_lowercase();
+    let scope = f.scope.as_str();
+    // Unknown sections, unsupported Tc methods and devices: already reported as a whole.
+    if scope.starts_with('?')
+        || (scope.starts_with("TC:") && has_foreign(all, scope, "Method"))
+        || (scope.starts_with("DEVICE:") && has_foreign(all, scope, "Type"))
+    {
+        return true;
+    }
+    match (scope, key.as_str()) {
+        // File metadata.
+        ("", "source") => data.is_none(),
+        ("", "calcunits" | "inputunits") => data.is_none() && f.value.trim().eq_ignore_ascii_case("english"),
+        // Read with `get` (the 2-year rainfall for sheet flow).
+        ("", "p2") => data.is_none(),
+        _ if scope.starts_with("EVENT:") => is_curve_key(&key),
+        // Reach stage perimeters (the rating is built from them), lag-method contour data.
+        _ if scope.starts_with("STAGE:") => key == "perim",
+        _ if scope.starts_with("TC:") => key == "cinterval" || key == "clength",
+        // The row's CN is read; this is only the index of the table row it came from.
+        _ if scope.starts_with("AREA:") => key == "cnindex",
+        // A broad-crested weir's coefficient table: ours is computed from the breadth.
+        _ if scope.starts_with("DEVICE:") && key == "stage" => {
+            let k: Option<usize> = scope.strip_prefix("DEVICE:").and_then(|k| k.parse().ok());
+            let Some(NodeData::Pond(p)) = data else { return false };
+            match k.and_then(|k| p.devices.get(k)).map(|d| &d.kind) {
+                Some(DeviceKind::BroadCrestedWeir { breadth, .. }) => {
+                    let ours = outlets::broad_crested_table(*breadth);
+                    let theirs: Vec<(f64, f64)> = all
+                        .iter()
+                        .filter(|e| e.scope == scope && e.key.eq_ignore_ascii_case("Stage"))
+                        .filter_map(|e| match parse_nums(&e.value)[..] {
+                            [h, c] => Some((h, c)),
+                            _ => None,
+                        })
+                        .collect();
+                    theirs.len() == ours.len()
+                        && theirs.iter().zip(&ours).all(|(a, b)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 0.006)
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 fn split_number(raw: &str, nt: NodeType) -> String {
@@ -502,7 +654,12 @@ fn import_node(
                 let Some(c) = raw.children.get(i) else { continue };
                 let mut r = Rec::new(c);
                 let scope = format!("TC:{k}");
-                match tc_from(&mut r, area_sf, p2_default) {
+                let mut defaulted = None;
+                let kind = tc_from(&mut r, area_sf, p2_default, &mut defaulted);
+                if let Some(what) = defaulted {
+                    warnings.push(format!("Node {label}: Tc segment {} {what}", k + 1));
+                }
+                match kind {
                     Some(kind) => {
                         let description = r.take("Desc").unwrap_or_default();
                         r.keep(&mut foreign, &scope);
@@ -756,7 +913,8 @@ fn surface_lookup(table: &[(&str, f64)], name: &str) -> Option<f64> {
 }
 
 /// Reads one `[TC]` record. Returns `None` (leaving the record untouched) for unknown methods.
-fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64) -> Option<TcKind> {
+/// `defaulted` says what was assumed when the record does not give a value.
+fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64, defaulted: &mut Option<String>) -> Option<TcKind> {
     let method = r.get("Method")?.trim().to_ascii_lowercase();
     let known =
         matches!(method.as_str(), "sheet" | "shallow" | "channel" | "trap" | "parabol" | "pipe" | "lag" | "direct");
@@ -769,13 +927,21 @@ fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64) -> Option<TcKind> {
     Some(match method.as_str() {
         "sheet" => {
             let surface = r.take("Surface").unwrap_or_default();
-            let n = r.num("n").or_else(|| surface_lookup(SHEET_SURFACES, &surface)).unwrap_or(0.15);
+            let n = r.num("n").or_else(|| surface_lookup(SHEET_SURFACES, &surface)).unwrap_or_else(|| {
+                *defaulted = Some(format!("has no Manning's n and an unknown surface \"{surface}\"; n = 0.15 used"));
+                0.15
+            });
             let p2 = r.num("P2").map(|ft| r10(ft * 12.0)).unwrap_or(p2_default);
             TcKind::Sheet { length, slope, n, p2, surface }
         }
         "shallow" => {
             let surface = r.take("Surface").unwrap_or_default();
-            let kv = r.num("Kv").or_else(|| surface_lookup(SHALLOW_SURFACES, &surface)).unwrap_or(16.1345);
+            let kv = r.num("Kv").or_else(|| surface_lookup(SHALLOW_SURFACES, &surface)).unwrap_or_else(|| {
+                *defaulted = Some(format!(
+                    "has no velocity factor and an unknown surface \"{surface}\"; Kv = 16.1345 (unpaved) used"
+                ));
+                16.1345
+            });
             TcKind::Shallow { length, slope, kv, surface }
         }
         "direct" => {
@@ -829,7 +995,7 @@ fn device_from(r: &mut Rec) -> Option<OutletDevice> {
     r.take("Type");
     let desc = r.take("Desc").unwrap_or_default();
     let invert = r.num("Invert").unwrap_or(0.0);
-    let routing = r.take("Routing").and_then(|s| parse_routing(&s)).unwrap_or_default();
+    let routing = r.parsed("Routing", parse_routing).unwrap_or_default();
     let kind = match ty.as_str() {
         "culvert" => {
             let d = r.num("Diam").unwrap_or(0.0);
@@ -854,10 +1020,13 @@ fn device_from(r: &mut Rec) -> Option<OutletDevice> {
                     height: r.num("Height").unwrap_or(0.0),
                 },
             };
-            let plane = match r.take("Plane").unwrap_or_default().to_ascii_lowercase().as_str() {
-                "horiz" | "horizontal" => Plane::Horizontal,
-                _ => Plane::Vertical,
-            };
+            let plane = r
+                .parsed("Plane", |s| match s.trim().to_ascii_lowercase().as_str() {
+                    "horiz" | "horizontal" => Some(Plane::Horizontal),
+                    "vert" | "vertical" | "" => Some(Plane::Vertical),
+                    _ => None,
+                })
+                .unwrap_or(Plane::Vertical);
             DeviceKind::Orifice {
                 shape,
                 plane,
@@ -1543,8 +1712,70 @@ mod tests {
     }
 
     #[test]
+    fn values_it_cannot_read_are_reported_not_defaulted() {
+        let lines = [
+            header().as_str(),
+            "FileUnits=English",
+            "PondMethod=Kinematic",
+            "[NODE]",
+            "Number=1P",
+            "Type=Pond",
+            "FloodElev=high",
+            "LargeAreas=maybe",
+            "Storage=Negligible",
+            "[DEVICE]",
+            "Type=Orifice",
+            "Routing=Sideways",
+            "Plane=Diagonal",
+            "Invert=10",
+            "Diam=1",
+            "[DEVICE]",
+            "Type=BCRWeir",
+            "Invert=12",
+            "Length=5",
+            "Breadth=1",
+            "Stage=0.2 2.8",
+            "Stage=0.4 2.9",
+        ]
+        .join("\r\n");
+        let (p, w) = import(&lines).unwrap();
+        assert!(w.iter().any(|m| m.contains("Unknown pond routing method \"Kinematic\"")), "{w:?}");
+        let node = w.iter().find(|m| m.starts_with("Node 1P: not used")).expect("node report");
+        for item in [
+            "FloodElev=high",
+            "LargeAreas=maybe",
+            "Storage=Negligible",
+            "outlet device 1: Routing=Sideways",
+            "outlet device 1: Plane=Diagonal",
+            "outlet device 2: Stage (2 rows)",
+        ] {
+            assert!(node.contains(item), "{item} missing from {node}");
+        }
+        let NodeData::Pond(pond) = &p.nodes[0].data else { panic!() };
+        assert_eq!(pond.flood_elevation, None);
+
+        // Our own weir table, written on export when the file gave none, is understood when read
+        // back, and so is everything else we write.
+        let mut p = p;
+        p.foreign.clear();
+        p.nodes[0].foreign.clear();
+        let (_, w) = import_bytes(&export_bytes(&p)).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+    }
+
+    #[test]
     fn imports_every_node_type() {
         let (p, w) = import(&fixture()).unwrap();
+        // Everything the model does not use is reported, by owner; what it reads is not.
+        let unused = |owner: &str, item: &str| {
+            w.iter().any(|m| m.starts_with(&format!("{owner}: not used by WAVEStorm")) && m.contains(item))
+        };
+        assert!(unused("Project settings", "Mystery=42"));
+        assert!(unused("Event 10-Year", "Extra=1"));
+        assert!(unused("Node 1S", "Flavor=sweet"));
+        for understood in ["Source=", "CalcUnits", "CNindex", "Perim", "Cinterval", "Clength", "P2="] {
+            assert!(!w.iter().any(|m| m.contains(understood)), "{understood} reported: {w:?}");
+        }
         assert_eq!(p.title, "Fixture project");
         assert_eq!(p.settings.events.len(), 2);
         assert!((p.settings.events[0].depth - 3.0).abs() < 1e-9);

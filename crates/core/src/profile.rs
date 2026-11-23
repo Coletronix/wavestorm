@@ -84,7 +84,7 @@ impl Profile {
 fn entry_elevation(node: &Node) -> Option<f64> {
     match &node.data {
         NodeData::Reach(r) if r.is_described() => Some(r.inlet_invert + r.section.full_depth()),
-        NodeData::Pond(p) if !p.storage.is_empty() || !p.devices.is_empty() => Some(pond_top(p)),
+        NodeData::Pond(p) if !p.storage.is_empty() || !p.devices.is_empty() => Some(pond_top(&p.routed())),
         _ => None,
     }
 }
@@ -193,6 +193,7 @@ fn add_node(
             x0 + len
         }
         NodeData::Pond(p) => {
+            let p = &*p.routed();
             let bottom = pond_bottom(p);
             let top = pond_top(p);
             let w = pond_width;

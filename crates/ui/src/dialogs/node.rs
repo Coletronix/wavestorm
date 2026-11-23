@@ -1436,6 +1436,24 @@ fn pond_tab(ui: &mut Ui, st: &mut EditState, u: &Units, tab: &str, _doc: &Doc) {
     };
     match tab {
         "Storage" => {
+            ui.horizontal(|ui| {
+                if widgets::radio(ui, !p.zero_storage, "Detention pond")
+                    .on_hover_text("The storage below is filled and drained by the outlets (level-pool routing).")
+                    .clicked()
+                {
+                    p.zero_storage = false;
+                }
+                if widgets::radio(ui, p.zero_storage, "Zero storage (catch basin, manhole, flow splitter)")
+                    .on_hover_text(
+                        "Storage is negligible: outflow equals inflow, and the water level is where the outlets pass \
+                         it. Any storage below is kept but not used.",
+                    )
+                    .clicked()
+                {
+                    p.zero_storage = true;
+                }
+            });
+            ui.add_space(2.0);
             let rows: Vec<Vec<String>> = p
                 .storage
                 .volumes
@@ -1524,7 +1542,9 @@ fn pond_tab(ui: &mut Ui, st: &mut EditState, u: &Units, tab: &str, _doc: &Doc) {
                     st.chamber = Some(super::chamber::ChamberWizard::new(p.chamber.as_ref(), base));
                 }
             });
-            if let (Some(b), Some(top)) = (p.storage.bottom(), p.storage.top()) {
+            if p.zero_storage && !p.storage.is_empty() {
+                ui.label("Zero storage: outflow = inflow; the storage listed above is not used.");
+            } else if let (Some(b), Some(top)) = (p.storage.bottom(), p.storage.top()) {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!(

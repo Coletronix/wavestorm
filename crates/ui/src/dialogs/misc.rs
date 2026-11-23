@@ -297,6 +297,57 @@ pub fn about(ctx: &egui::Context) -> bool {
     open
 }
 
+/// What opening a file did not bring across as it was: shown after an import so nothing is
+/// converted or left out without the user being told (issue #8).
+pub struct ImportReportState {
+    pub file: String,
+    pub lines: Vec<String>,
+    /// From an `.hcp` file, whose unused values are kept and written back.
+    pub hcp: bool,
+}
+
+pub fn import_report(ctx: &egui::Context, st: &ImportReportState) -> bool {
+    let mut keep = true;
+    crate::frame::Win::new("Import Report").collapsible(false).resizable(true).default_size(vec2(620.0, 320.0)).show(
+        ctx,
+        |ui| {
+            let t = Tokens::get(ui.ctx());
+            ui.label(
+                RichText::new(format!("{} was read. Please check these before relying on the results:", st.file))
+                    .strong(),
+            );
+            if st.hcp {
+                ui.label(
+                    RichText::new(
+                        "Values WAVEStorm does not use are kept and written back when the project is saved as .hcp, \
+                         but they do not take part in the calculation.",
+                    )
+                    .color(t.text_dim),
+                );
+            }
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().max_height(ui.available_height() - 36.0).auto_shrink([false, true]).show(
+                ui,
+                |ui| {
+                    for l in &st.lines {
+                        ui.label(format!("\u{2022} {l}"));
+                    }
+                },
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if widgets::button(ui, "OK", 80.0).clicked() {
+                    keep = false;
+                }
+                if widgets::button(ui, "Copy", 80.0).clicked() {
+                    ui.ctx().copy_text(st.lines.join("\n"));
+                }
+            });
+        },
+    );
+    keep
+}
+
 /// Two-point background calibration.
 pub struct CalibrateState {
     pub a: Option<Pos2>,
