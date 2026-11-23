@@ -458,10 +458,12 @@ pub fn text_box(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     sunken(ui.painter(), rect, t.field, &t);
     let inner = rect.shrink2(vec2(4.0, 2.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-    child.add_sized(
+    let resp = child.add_sized(
         inner.size(),
         egui::TextEdit::singleline(text).frame(egui::Frame::NONE).text_color(t.text).margin(egui::Margin::ZERO),
-    )
+    );
+    crate::clip::text_menu(&resp);
+    resp
 }
 
 /// A numeric text box with optional spinner arrows. Returns true when the value changed.
@@ -485,6 +487,7 @@ pub fn num_box(ui: &mut Ui, id: Id, value: &mut f64, decimals: usize, width: f32
             .text_color(t.text)
             .margin(egui::Margin::ZERO),
     );
+    crate::clip::text_menu(&resp);
     let mut changed = false;
     if resp.changed() {
         let trimmed = text.trim().replace(',', "");
@@ -998,6 +1001,7 @@ pub fn grid_marked(
                                 .margin(egui::Margin::ZERO)
                                 .horizontal_align(if c.numeric { egui::Align::RIGHT } else { egui::Align::LEFT }),
                         );
+                        crate::clip::text_menu(&r);
                         if r.changed() {
                             ev.changed = true;
                         }

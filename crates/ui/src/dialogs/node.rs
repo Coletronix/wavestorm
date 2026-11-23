@@ -399,7 +399,10 @@ pub fn show(ctx: &egui::Context, doc: &mut Doc, st: &mut EditState, actions: &mu
                     "General" => general(ui, st, &doc.project),
                     "Notes" => {
                         ui.label("Notes (included in reports):");
-                        ui.add_sized(vec2(ui.available_width(), 260.0), egui::TextEdit::multiline(&mut st.draft.notes));
+                        crate::clip::text_menu(&ui.add_sized(
+                            vec2(ui.available_width(), 260.0),
+                            egui::TextEdit::multiline(&mut st.draft.notes),
+                        ));
                     }
                     _ => match st.draft.node_type() {
                         NodeType::Subcat => subcat_tab(ui, st, &units, tab, doc, actions),
@@ -2139,7 +2142,7 @@ fn link_tab(ui: &mut Ui, st: &mut EditState, u: &Units, tab: &str, actions: &mut
 fn text_tab(ui: &mut Ui, st: &mut EditState) {
     let NodeData::Text(t) = &mut st.draft.data else { return };
     ui.label("Text:");
-    ui.add_sized(vec2(ui.available_width(), 140.0), egui::TextEdit::multiline(&mut t.text));
+    crate::clip::text_menu(&ui.add_sized(vec2(ui.available_width(), 140.0), egui::TextEdit::multiline(&mut t.text)));
     ui.horizontal(|ui| {
         let mut size = t.size as f64;
         if conv_field(ui, "size", "Font Size:", "pt", &mut size, |x| x, |x| x.clamp(4.0, 120.0), 0, 100.0) {

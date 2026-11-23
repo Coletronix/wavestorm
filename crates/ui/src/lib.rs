@@ -2937,6 +2937,9 @@ impl WaveStormApp {
         widgets::set_tips_enabled(&ctx, self.prefs.show_tips);
         let t = Tokens::get(&ctx);
         self.receive(&ctx);
+        if let Some(problem) = clip::deliver(&ctx) {
+            self.error = Some(problem);
+        }
         self.adopt_library_changes();
         self.sync_underlay(&ctx);
         if !self.docs.is_empty() {

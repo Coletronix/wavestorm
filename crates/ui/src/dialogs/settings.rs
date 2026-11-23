@@ -455,7 +455,9 @@ fn resize_tab(ui: &mut Ui, s: &mut CalcSettings, sizes_text: &mut Option<String>
             .join(" ")
     });
     ui.label(format!("Available diameters ({}), separated by spaces:", u.small_len_label()));
-    if ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(500.0)).changed() {
+    let resp = ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(500.0));
+    crate::clip::text_menu(&resp);
+    if resp.changed() {
         let parsed: Vec<f64> = text
             .split([' ', ',', ';', '\n', '\t'])
             .filter_map(|w| w.trim().parse::<f64>().ok())

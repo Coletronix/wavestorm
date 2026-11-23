@@ -224,3 +224,71 @@ fn pasted_subcatchment_and_pond_leave_their_drawings_behind() {
     assert!(ponds[0].outline.is_some(), "original pond keeps its footprint");
     assert!(ponds[1].outline.is_none(), "pasted pond has no footprint");
 }
+
+/// The Aerial Photo window's address box, its text, and the harness.
+fn address_box() -> H {
+    let mut h = harness();
+    script(h.state_mut(), "aerial");
+    h.run_steps(5);
+    h
+}
+
+fn address(h: &mut H) -> String {
+    h.state_mut()
+        .doc()
+        .windows
+        .iter()
+        .find_map(|w| match w {
+            wavestorm_ui::windows::Window::Locate(s) => Some(s.query.clone()),
+            _ => None,
+        })
+        .expect("Aerial Photo window open")
+}
+
+/// Right-clicks the address box and picks `item` from its menu.
+fn menu_item(h: &mut H, item: &str) {
+    h.get_all_by_role(egui::accesskit::Role::TextInput).next().expect("address box").click_secondary();
+    h.run_steps(3);
+    h.get_by_label(item).click();
+    h.run_steps(3);
+}
+
+#[test]
+fn text_fields_paste_from_the_right_click_menu() {
+    // Issue #7: an address copied from a browser could not be pasted into the Aerial Photo box.
+    let mut h = address_box();
+    h.get_all_by_role(egui::accesskit::Role::TextInput).next().expect("address box").click();
+    h.run_steps(2);
+    h.input_mut().events.push(Event::Text("Site: ".into()));
+    h.run_steps(2);
+
+    h.get_all_by_role(egui::accesskit::Role::TextInput).next().expect("address box").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Paste").click();
+    h.step();
+    // The menu asks the platform for the clipboard, which answers with a paste event.
+    let asked = h
+        .output()
+        .viewport_output
+        .values()
+        .any(|v| v.commands.iter().any(|c| matches!(c, egui::ViewportCommand::RequestPaste)));
+    assert!(asked, "Paste asks the platform for the clipboard text");
+    h.input_mut().events.push(Event::Paste("2519 Chamberlain St, Ames".into()));
+    h.run_steps(3);
+    assert_eq!(address(&mut h), "Site: 2519 Chamberlain St, Ames");
+    // The paste went into the field, not onto the diagram as nodes.
+    assert!(h.state_mut().doc().project.nodes.is_empty());
+
+    // Select All then Copy puts the whole text on the clipboard; Cut also empties the box.
+    menu_item(&mut h, "Select All");
+    h.get_all_by_role(egui::accesskit::Role::TextInput).next().expect("address box").click_secondary();
+    h.run_steps(3);
+    h.get_by_label("Copy").click();
+    // The click closes the menu; the field copies on the next frame.
+    h.step();
+    h.step();
+    assert_eq!(copied_text(&h).as_deref(), Some("Site: 2519 Chamberlain St, Ames"));
+    h.run_steps(3);
+    menu_item(&mut h, "Cut");
+    assert_eq!(address(&mut h), "");
+}

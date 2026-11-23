@@ -253,7 +253,9 @@ pub fn notes(ctx: &egui::Context, doc: &mut Doc, st: &mut NotesState) -> bool {
             widgets::text_field(ui, "Project Title:", &mut st.title, 380.0);
             widgets::text_field(ui, "Prepared by:", &mut st.prepared_by, 380.0);
             ui.label("Notes:");
-            ui.add_sized(vec2(ui.available_width(), 220.0), egui::TextEdit::multiline(&mut st.notes));
+            crate::clip::text_menu(
+                &ui.add_sized(vec2(ui.available_width(), 220.0), egui::TextEdit::multiline(&mut st.notes)),
+            );
             match ok_cancel_apply(ui, false, "start") {
                 Buttons::Ok | Buttons::Apply => {
                     let (t, pb, n) = (st.title.clone(), st.prepared_by.clone(), st.notes.clone());

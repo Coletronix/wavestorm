@@ -138,10 +138,10 @@ pub fn show(ctx: &egui::Context, doc: &mut Doc, st: &mut StormEditor) -> bool {
                         _ => "Depth for each even step (no value at time 0).",
                     };
                     ui.label(RichText::new(hint).color(t.text_dim));
-                    ui.add_sized(
+                    crate::clip::text_menu(&ui.add_sized(
                         vec2(ui.available_width(), 90.0),
                         egui::TextEdit::multiline(&mut st.values).font(egui::TextStyle::Monospace),
-                    );
+                    ));
                     let n = st.numbers().len();
                     ui.label(format!("{n} values"));
                 }

@@ -476,7 +476,13 @@ Keep this section updated at the end of every session.
   events arrive later). Copy also writes the nodes as `{"wavestorm-nodes": [...]}` JSON to the
   system clipboard, so Ctrl+V always has text and pastes across windows. Paste runs
   `clip::strip_drawings`: copies keep data but no outline, Tc path or drawn sub-area polygons
-  (issue #5; rows keep their areas, `remainder` cleared). Diagram right-click
+  (issue #5; rows keep their areas, `remainder` cleared). Every text field calls
+  `clip::text_menu(&response)` right after its `TextEdit` (issue #7: right-click Cut/Copy/Paste/
+  Select All; egui fields have no menu). A choice becomes the matching input event on the next
+  frame (`clip::deliver`, top of `draw`); Paste asks the platform (`ViewportCommand::RequestPaste`
+  on the desktop, `navigator.clipboard.readText` via `js_sys::Reflect` on the web, since web-sys
+  has it only as an unstable API). `widgets::text_box`/`num_box`/grid cells already call it;
+  new raw `TextEdit`s must too. Diagram right-click
   menus are one `ContextMenu` (node or empty space, screen + world point) drawn by
   `context_menu`; presses in a submenu (another Foreground layer) don't close it.
   `tests/clipboard.rs`.
