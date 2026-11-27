@@ -25,6 +25,8 @@ pub struct Prefs {
     pub autosave: bool,
     /// Minutes between automatic saves.
     pub autosave_minutes: f64,
+    /// Ask GitHub at startup whether a newer release is out (desktop).
+    pub check_updates: bool,
 }
 
 impl Default for Prefs {
@@ -38,6 +40,7 @@ impl Default for Prefs {
             rainfall_folder: String::new(),
             autosave: false,
             autosave_minutes: 2.0,
+            check_updates: true,
         }
     }
 }
@@ -76,6 +79,7 @@ mod tests {
         let p: Prefs = serde_json::from_str(r#"{"theme":"ModernDark"}"#).unwrap();
         assert_eq!(p.theme, ThemeKind::ModernDark);
         assert_eq!(p.backup_minutes, 5.0);
+        assert!(p.check_updates);
         assert_eq!(Prefs { backup_minutes: 0.0, ..p }.backup_interval(), None);
     }
 }

@@ -29,6 +29,7 @@ pub mod samples;
 pub mod section_view;
 pub mod theme;
 pub mod underlay;
+pub mod update;
 pub mod widgets;
 pub mod windows;
 
@@ -84,6 +85,10 @@ pub struct WaveStormApp {
     window_title: String,
     /// The rainfall library generation open projects last adopted storms from.
     library_seen: u64,
+    /// The startup check for a newer release has been started (or was not wanted).
+    update_checked: bool,
+    /// A newer release to offer in the update popup.
+    pub update: Option<update::Release>,
 }
 
 impl Default for WaveStormApp {
@@ -157,6 +162,33 @@ impl WaveStormApp {
             recovery: recovery::Recovery::default(),
             window_title: String::new(),
             library_seen: library::generation(),
+            // Automated runs and the browser version (always the deployed one) never check.
+            update_checked: !persist_prefs || cfg!(target_arch = "wasm32"),
+            update: None,
+        }
+    }
+
+    /// Asks once, at startup, whether a newer release is out (unless turned off in Settings >
+    /// General). Quietly: the status line keeps its startup text.
+    fn check_for_update(&mut self, ctx: &egui::Context) {
+        if std::mem::replace(&mut self.update_checked, true) || !self.prefs.check_updates {
+            return;
+        }
+        self.net.start(ctx, net::Fetch::LatestRelease);
+    }
+
+    /// The update popup, while there is a newer release to offer.
+    fn update_popup(&mut self, ctx: &egui::Context) {
+        let Some(release) = &self.update else { return };
+        match update::popup(ctx, release) {
+            update::Choice::None => {}
+            update::Choice::Close => self.update = None,
+            update::Choice::StopChecking => {
+                self.update = None;
+                let prefs = Prefs { check_updates: false, ..self.prefs.clone() };
+                self.set_prefs(prefs);
+                self.status = "WAVEStorm no longer checks for updates at startup (Settings > General)".into();
+            }
         }
     }
 
@@ -203,6 +235,14 @@ impl WaveStormApp {
             }
         }
         for reply in self.net.take() {
+            // The update check answers whether or not a project is open; a failure (offline,
+            // rate limited) is not worth mentioning.
+            if reply.fetch == net::Fetch::LatestRelease {
+                if let Ok(body) = &reply.result {
+                    self.update = update::newer_release(&String::from_utf8_lossy(body), env!("CARGO_PKG_VERSION"));
+                }
+                continue;
+            }
             if self.docs.is_empty() {
                 continue;
             }
@@ -251,7 +291,7 @@ impl WaveStormApp {
             net::Fetch::Terrain { center, width_ft, height_ft, place, background } => {
                 self.load_terrain(*center, *width_ft, *height_ft, place, *background, &bytes)
             }
-            net::Fetch::ImageryDate { .. } => Ok(()),
+            net::Fetch::ImageryDate { .. } | net::Fetch::LatestRelease => Ok(()),
             net::Fetch::Noaa { lon_lat } => {
                 let name = format!("NOAA Atlas 14 ({}).csv", wavestorm_core::geo::format_lat_lon(*lon_lat));
                 let doc = self.doc();
@@ -2956,6 +2996,7 @@ impl WaveStormApp {
         }
         widgets::set_tips_enabled(&ctx, self.prefs.show_tips);
         let t = Tokens::get(&ctx);
+        self.check_for_update(&ctx);
         self.receive(&ctx);
         if let Some(problem) = clip::deliver(&ctx) {
             self.error = Some(problem);
@@ -2969,6 +3010,7 @@ impl WaveStormApp {
         self.shortcuts(&ctx);
         if self.docs.is_empty() {
             self.start_page(ui, &ctx, &t);
+            self.update_popup(&ctx);
             self.error_dialog(&ctx);
             self.set_title(&ctx, "WAVEStorm".into());
             return;
@@ -2987,6 +3029,7 @@ impl WaveStormApp {
         if let Some(topic) = widgets::take_help_request(&ctx) {
             self.open_window(Window::Help(help::HelpState::topic(topic)));
         }
+        self.update_popup(&ctx);
         self.save_prompt_dialog(&ctx);
         self.error_dialog(&ctx);
         if let Some(text) = self.clip_out.take() {
@@ -3329,7 +3372,8 @@ impl eframe::App for WaveStormApp {
 /// `project-report`, `storms`, `uhs`, `units`, `theme:<classic|modern|dark|glass>`, `compare`, `new`,
 /// `table`, `inflows` (tabular hydrograph with inflow columns), `general`,
 /// `profile:<labels,…>`, `import-tr20:<path>` and `lookup:<NOAA csv path>` (desktop); drawing
-/// tools: `trace`, `outline:1S`, `subarea:1S`, `tc-path:1S`, `place-background`, `close`.
+/// tools: `trace`, `outline:1S`, `subarea:1S`, `tc-path:1S`, `place-background`, `close`;
+/// `update:<version>` shows the update popup.
 pub fn script(app: &mut WaveStormApp, cmd: &str) {
     let (verb, arg) = cmd.split_once(':').unwrap_or((cmd, ""));
     let find = |app: &mut WaveStormApp, label: &str| app.doc().project.by_label(label).map(|n| n.id);
@@ -3562,6 +3606,12 @@ pub fn script(app: &mut WaveStormApp, cmd: &str) {
         }
         "help" => app.open_window(Window::Help(help::HelpState::topic(if arg.is_empty() { "start" } else { arg }))),
         "about" => app.open_window(Window::About),
+        // `update:0.11.0`: the popup as if GitHub had named that release.
+        "update" => {
+            let tag = if arg.is_empty() { "99.0.0" } else { arg };
+            let body = format!(r#"{{"tag_name":"v{tag}","html_url":"{}"}}"#, update::RELEASES_URL);
+            app.net.push(net::Reply { fetch: net::Fetch::LatestRelease, result: Ok(body.into_bytes()) });
+        }
         "print" => {
             let st = dialogs::misc::PrintState::new(&app.doc().project);
             app.open_window(Window::Print(st));

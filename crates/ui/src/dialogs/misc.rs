@@ -216,6 +216,9 @@ pub fn general(ctx: &egui::Context, st: &mut GeneralState, actions: &mut Vec<Win
         widgets::check(ui, &mut st.draft.multiple_project_reports, "Allow multiple Project Reports windows");
         widgets::check(ui, &mut st.draft.show_tips, "Show pop-up tips on node editing screens");
         widgets::check(ui, &mut st.draft.show_messages, "Show new calculation messages automatically");
+        // The browser version is always the one deployed, so only the desktop checks.
+        #[cfg(not(target_arch = "wasm32"))]
+        widgets::check(ui, &mut st.draft.check_updates, "Check for a newer version at startup");
         match ok_cancel_apply(ui, true, "start") {
             Buttons::Ok => {
                 crate::library::set_folder_if_changed(&st.draft.rainfall_folder);

@@ -23,7 +23,8 @@ pub struct Win<'a> {
     width: Option<f32>,
     min: Option<Vec2>,
     resizable: bool,
-    centered: bool,
+    /// Pinned to this corner/centre of the diagram area, with an offset (not draggable).
+    anchor: Option<(Align2, Vec2)>,
     min_max: bool,
 }
 
@@ -52,7 +53,7 @@ impl<'a> Win<'a> {
             width: None,
             min: None,
             resizable: false,
-            centered: false,
+            anchor: None,
             min_max: false,
         }
     }
@@ -88,8 +89,8 @@ impl<'a> Win<'a> {
     pub fn collapsible(self, _c: bool) -> Self {
         self
     }
-    pub fn anchor(mut self, _a: Align2, _o: Vec2) -> Self {
-        self.centered = true;
+    pub fn anchor(mut self, a: Align2, o: Vec2) -> Self {
+        self.anchor = Some((a, o));
         self
     }
 
@@ -129,7 +130,10 @@ impl<'a> Win<'a> {
             .frame(frame)
             .resizable(self.resizable && !minimized)
             .constrain_to(area.expand(2.0));
-        w = if self.centered { w.anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)) } else { w.default_pos(default_pos) };
+        w = match self.anchor {
+            Some((a, o)) => w.anchor(a, o),
+            None => w.default_pos(default_pos),
+        };
         if let Some(s) = self.size {
             w = w.default_size(s);
         }

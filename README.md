@@ -95,6 +95,9 @@ and it lets you build the model by drawing on a real, scaled map of the site.
   (kept in browser storage on the web) if the page or program closed before you saved or
   exported. The desktop version can also autosave projects to their files on a timer
   (Settings > General).
+- The desktop version tells you when a newer release is out: at startup it asks GitHub for the
+  latest release and, if it is newer, shows a small popup with a download link. Turn the check
+  off with "Don't Check Again" or in Settings > General.
 - Themes (View > Theme): **Classic** keeps the familiar bevelled-grey engineering look;
   **Modern Light** and **Modern Dark** are flat versions of the same layout; **Iridescent
   Glass** is a dark theme with its own modernised layout (a single header bar, glass rails, a
@@ -199,6 +202,9 @@ Download the package for your system from the
 
 The Linux binaries need a Vulkan or OpenGL driver (usually present already) and a glibc from
 roughly Ubuntu 22.04 or newer.
+
+Once installed, WAVEStorm checks for a newer release each time it starts and links to its
+download page (turn this off in Settings > General).
 
 To verify a download, put it in the same folder as `SHA256SUMS.txt` from the release and run:
 

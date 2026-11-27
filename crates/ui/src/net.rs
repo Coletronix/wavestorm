@@ -1,7 +1,9 @@
 //! Web requests for placing a site and fetching its soils and ground: address lookup, map
-//! images and their capture dates, NRCS Soil Data Access and USGS 3DEP elevations. Requests run in the background (a thread on the desktop, `fetch` in
+//! images and their capture dates, NRCS Soil Data Access and USGS 3DEP elevations, and the
+//! check for a newer release. Requests run in the background (a thread on the desktop, `fetch` in
 //! the browser); replies arrive through an inbox polled each frame, like picked files. Nothing
-//! goes online unless the user asks for it.
+//! goes online unless the user asks for it, apart from the update check at startup, which
+//! Settings > General turns off.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use wavestorm_core::geo::{self, LonLat, MapSource};
@@ -22,6 +24,8 @@ pub enum Fetch {
     ImageryDate { source: MapSource, center: LonLat },
     /// USGS 3DEP ground elevations of an area; with `background`, also drawn as the background.
     Terrain { center: LonLat, width_ft: f64, height_ft: f64, place: String, background: bool },
+    /// The newest published WAVEStorm release (the check at startup).
+    LatestRelease,
 }
 
 impl Fetch {
@@ -34,6 +38,7 @@ impl Fetch {
             Fetch::Terrain { .. } => "Downloading ground elevations from the USGS 3D Elevation Program...",
             Fetch::Soils { .. } => "Asking NRCS Soil Data Access for the soils of the area of interest...",
             Fetch::Noaa { .. } => "Asking NOAA for the site's precipitation frequency estimates...",
+            Fetch::LatestRelease => "Checking for a newer version of WAVEStorm...",
         }
     }
 }
@@ -122,6 +127,15 @@ fn build(fetch: &Fetch) -> Result<ehttp::Request, String> {
                     .into());
             }
             ehttp::Request::get(wavestorm_core::noaa::pfds_url(lon_lat[1], lon_lat[0], true))
+        }
+        Fetch::LatestRelease => {
+            // GitHub's API refuses requests without a User-Agent (added below).
+            let req = ehttp::Request::get(crate::update::LATEST_URL)
+                .with_header("Accept", "application/vnd.github+json")
+                .with_timeout(Some(std::time::Duration::from_secs(15)));
+            #[cfg(not(target_arch = "wasm32"))]
+            let req = req.with_header("User-Agent", concat!("WAVEStorm/", env!("CARGO_PKG_VERSION")));
+            return Ok(req);
         }
     };
     // Nominatim's usage policy asks applications to identify themselves (browsers send their

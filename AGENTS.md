@@ -526,6 +526,15 @@ Keep this section updated at the end of every session.
   `.hcp` key it writes is unknown (no sample file): such a file's key is now listed in the
   Import Report rather than dropped, and an `.hcp` save of a zero-storage pond that has
   volumes reports the setting as lost. Open: map the key on import/export once a sample shows it.
+- Update check (2026-11-27, user request): at the first frame the desktop app (not headless,
+  not wasm) sends `net::Fetch::LatestRelease` (GitHub `releases/latest` API, needs a
+  User-Agent) unless `Prefs::check_updates` is off (Settings > General checkbox, desktop only).
+  `receive` handles that reply even with no project open; failures are silent.
+  `update::newer_release` compares full `major.minor.patch` (pre-releases ignored) and only
+  links `https://github.com/` pages. `update::popup` is anchored bottom-right of the diagram
+  area (raised above the glass dock), with "Don't Check Again" and Close. `frame::Win::anchor`
+  now honours its alignment and offset (it used to always centre). Script `update:<version>`
+  fakes the reply; `tests/update.rs`.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.
