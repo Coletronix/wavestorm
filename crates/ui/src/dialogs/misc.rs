@@ -332,8 +332,19 @@ pub fn import_report(ctx: &egui::Context, st: &ImportReportState) -> bool {
             egui::ScrollArea::vertical().max_height(ui.available_height() - 36.0).auto_shrink([false, true]).show(
                 ui,
                 |ui| {
+                    // A note's first line is its heading; any further lines are its items, one
+                    // per line, indented beneath it.
+                    ui.spacing_mut().item_spacing.y = 2.0;
                     for l in &st.lines {
-                        ui.label(format!("\u{2022} {l}"));
+                        let mut parts = l.lines();
+                        ui.label(format!("\u{2022} {}", parts.next().unwrap_or_default()));
+                        for item in parts {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.add_space(18.0);
+                                ui.label(RichText::new(format!("\u{2013} {item}")).color(t.text));
+                            });
+                        }
+                        ui.add_space(2.0);
                     }
                 },
             );

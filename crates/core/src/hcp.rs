@@ -492,10 +492,11 @@ fn report_unused(project: &Project, warnings: &mut Vec<String>) {
             add(format!("Node {}", n.label()), item);
         }
     }
+    // One item per line under its owner (a long run of "a; b; c" was hard to read).
     for (owner, items) in groups {
         warnings.push(format!(
-            "{owner}: not used by WAVEStorm (kept, and written back when saved as .hcp): {}",
-            items.join("; ")
+            "{owner}: not used by WAVEStorm (kept, and written back when saved as .hcp):\n{}",
+            items.join("\n")
         ));
     }
 }
