@@ -2,9 +2,91 @@
 
 use crate::windows::Window;
 use egui::{TextureHandle, Vec2};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use wavestorm_core::calc::{self, Results};
 use wavestorm_core::project::{NodeId, Project};
 use wavestorm_core::resize;
+
+/// Whether the Events tabs calculate in the background (the app turns this on; automated runs
+/// leave it off so their results are there at once).
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+pub fn set_background(on: bool) {
+    BACKGROUND.store(on, Ordering::Relaxed);
+}
+
+/// Every rainfall event of a project, calculated one at a time: on a worker thread on the
+/// desktop, one event per frame in the browser (no threads there), so the window keeps
+/// responding and can show progress. A large project takes seconds per event.
+pub struct EventsJob {
+    total: usize,
+    done: Arc<Mutex<Vec<Results>>>,
+    /// Set when the project changes: the worker stops after the event it is on.
+    cancel: Arc<AtomicBool>,
+    /// For calculating in steps (browser).
+    stepped: Option<Project>,
+}
+
+impl EventsJob {
+    fn start(project: &Project) -> EventsJob {
+        let total = project.settings.events.len();
+        let done = Arc::new(Mutex::new(Vec::with_capacity(total)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut job = EventsJob { total, done: done.clone(), cancel: cancel.clone(), stepped: None };
+        if cfg!(target_arch = "wasm32") {
+            job.stepped = Some(project.clone());
+            return job;
+        }
+        let p = project.clone();
+        let spawned = std::thread::Builder::new().name("events".into()).spawn(move || {
+            for e in &p.settings.events {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let r = calc::calculate_event(&p, e);
+                done.lock().unwrap_or_else(PoisonError::into_inner).push(r);
+            }
+        });
+        if spawned.is_err() {
+            // No thread to be had: calculate in steps instead.
+            job.stepped = Some(project.clone());
+        }
+        job
+    }
+
+    /// Events done, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        (self.finished(), self.total)
+    }
+
+    /// Events finished so far.
+    fn finished(&self) -> usize {
+        self.done.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    /// Calculates the next event when working in steps.
+    fn step(&mut self) {
+        let Some(p) = &self.stepped else { return };
+        let next = self.finished();
+        if let Some(e) = p.settings.events.get(next) {
+            let r = calc::calculate_event(p, e);
+            self.done.lock().unwrap_or_else(PoisonError::into_inner).push(r);
+        }
+    }
+
+    /// All the results, once every event is done.
+    fn take(&mut self) -> Option<Vec<Results>> {
+        let mut done = self.done.lock().unwrap_or_else(PoisonError::into_inner);
+        (done.len() >= self.total).then(|| std::mem::take(&mut *done))
+    }
+}
+
+impl Drop for EventsJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
 
 /// Whether a calculation resized anything (message 59).
 fn resized(r: &Results) -> bool {
@@ -41,6 +123,8 @@ pub struct Doc {
     pub results: Results,
     /// Results for every event (Events tabs), computed on demand.
     pub all_results: Option<Vec<Results>>,
+    /// The calculation of `all_results`, while it runs.
+    pub events_job: Option<EventsJob>,
     pub view: View,
     pub selection: Vec<NodeId>,
     pub windows: Vec<Window>,
@@ -80,6 +164,7 @@ impl Doc {
             max_undo: 50,
             results,
             all_results: None,
+            events_job: None,
             view: View::default(),
             selection: Vec::new(),
             windows: Vec::new(),
@@ -149,14 +234,34 @@ impl Doc {
             self.dirty = true;
         }
         self.all_results = None;
+        // Results for the old project are of no use (dropping the job stops its worker).
+        self.events_job = None;
         self.calc_serial += 1;
     }
 
-    pub fn all_results(&mut self) -> &[Results] {
-        if self.all_results.is_none() {
-            self.all_results = Some(calc::calculate_all(&self.project));
+    /// Makes progress on the results for every event (Events tabs). `None` once they are in
+    /// `all_results`; otherwise how many of how many events are done. Without background
+    /// calculation (automated runs) they are calculated here and now.
+    pub fn progress_all_results(&mut self) -> Option<(usize, usize)> {
+        if self.all_results.is_some() {
+            return None;
         }
-        self.all_results.as_deref().unwrap_or(&[])
+        if !BACKGROUND.load(Ordering::Relaxed) {
+            self.all_results = Some(calc::calculate_all(&self.project));
+            return None;
+        }
+        // Stepping waits a frame after starting, so the progress shows before the first event.
+        let fresh = self.events_job.is_none();
+        let job = self.events_job.get_or_insert_with(|| EventsJob::start(&self.project));
+        if !fresh {
+            job.step();
+        }
+        if let Some(all) = job.take() {
+            self.all_results = Some(all);
+            self.events_job = None;
+            return None;
+        }
+        Some((job.finished(), job.total))
     }
 
     pub fn undo(&mut self) -> bool {

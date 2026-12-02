@@ -168,28 +168,23 @@ pub fn level_pool(
         let f = |e2: f64, outflow: &mut dyn FnMut(f64, usize, bool) -> f64| {
             table.storage_at(e2) + 0.5 * outflow(e2, i, false).max(0.0) * dt_s - base
         };
-        let lo0 = table.bottom();
-        let (mut lo, mut hi) = (lo0, e.max(lo0));
+        let lo = table.bottom();
+        let mut hi = e.max(lo);
+        let mut f_hi = f(hi, outflow);
         let mut guard = 0;
-        while f(hi, outflow) < 0.0 && guard < 80 {
-            hi = hi + (hi - lo0).max(0.5) + 0.5;
+        while f_hi < 0.0 && guard < 80 {
+            hi = hi + (hi - lo).max(0.5) + 0.5;
+            f_hi = f(hi, outflow);
             guard += 1;
         }
-        if f(lo, outflow) >= 0.0 {
-            hi = lo;
-        }
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if f(mid, outflow) < 0.0 {
-                lo = mid
-            } else {
-                hi = mid
-            }
-            if hi - lo < 1e-7 {
-                break;
-            }
-        }
-        e = 0.5 * (lo + hi);
+        let f_lo = f(lo, outflow);
+        e = if f_lo >= 0.0 {
+            lo
+        } else if !(f_hi >= 0.0) {
+            hi
+        } else {
+            brent(lo, hi, f_lo, f_hi, ELEV_TOL, &mut |x| f(x, outflow))
+        };
         o = outflow(e, i, true).max(0.0);
         // Never release more than is stored (keeps zero-storage ponds exact).
         let available = (base / (0.5 * dt_s)).max(0.0);
@@ -208,6 +203,76 @@ pub fn level_pool(
         r.outflow.q[i] = o;
     }
     r
+}
+
+/// How closely level-pool routing finds each step's elevation (ft).
+const ELEV_TOL: f64 = 1e-7;
+
+/// The root of an increasing `f` in `[a, b]`, where `fa = f(a) < 0 <= fb = f(b)`, to within
+/// `tol` (Brent's method: inverse quadratic interpolation and secant steps, falling back to
+/// bisection, so it never does worse than bisection). Level-pool routing calls the outlet
+/// devices once per evaluation; this needs a handful per step where plain bisection from the
+/// pond bottom needed about thirty, which made multi-pond projects slow.
+pub(crate) fn brent(a: f64, b: f64, fa: f64, fb: f64, tol: f64, f: &mut dyn FnMut(f64) -> f64) -> f64 {
+    let (mut a, mut b, mut fa, mut fb) = (a, b, fa, fb);
+    let (mut c, mut fc) = (b, fb);
+    let (mut d, mut e) = (b - a, b - a);
+    for _ in 0..100 {
+        if (fb > 0.0 && fc > 0.0) || (fb < 0.0 && fc < 0.0) {
+            c = a;
+            fc = fa;
+            d = b - a;
+            e = d;
+        }
+        if fc.abs() < fb.abs() {
+            a = b;
+            b = c;
+            c = a;
+            fa = fb;
+            fb = fc;
+            fc = fa;
+        }
+        let tol1 = 2.0 * f64::EPSILON * b.abs() + 0.5 * tol;
+        let xm = 0.5 * (c - b);
+        if xm.abs() <= tol1 || fb == 0.0 {
+            return b;
+        }
+        if e.abs() >= tol1 && fa.abs() > fb.abs() {
+            let s = fb / fa;
+            let (mut p, mut q) = if a == c {
+                (2.0 * xm * s, 1.0 - s)
+            } else {
+                let q = fa / fc;
+                let r = fb / fc;
+                (s * (2.0 * xm * q * (q - r) - (b - a) * (r - 1.0)), (q - 1.0) * (r - 1.0) * (s - 1.0))
+            };
+            if p > 0.0 {
+                q = -q;
+            }
+            p = p.abs();
+            let min1 = 3.0 * xm * q - (tol1 * q).abs();
+            let min2 = (e * q).abs();
+            if 2.0 * p < min1.min(min2) {
+                e = d;
+                d = p / q;
+            } else {
+                d = xm;
+                e = d;
+            }
+        } else {
+            d = xm;
+            e = d;
+        }
+        a = b;
+        fa = fb;
+        b += if d.abs() > tol1 { d } else { tol1.copysign(xm) };
+        fb = f(b);
+        if !fb.is_finite() {
+            // Not expected (outflows are clamped), but never loop on NaN.
+            return 0.5 * (a + c);
+        }
+    }
+    b
 }
 
 /// Shifts a hydrograph later by `lag` hours (linear interpolation), keeping its time base.

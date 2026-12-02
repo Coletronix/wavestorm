@@ -361,9 +361,11 @@ pub fn show_node_report(
     }
     let title = format!("{} - {}", node.title(), doc.project.title);
     let mut open = st.open;
-    let events_needed = st.tab == Tab::Events;
-    if events_needed {
-        doc.all_results();
+    // The Events tab needs every event calculated, which can take a while: it shows progress
+    // meanwhile, and the window keeps responding.
+    let events_progress = if st.tab == Tab::Events { doc.progress_all_results() } else { None };
+    if events_progress.is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     crate::frame::Win::new(title)
         .id(egui::Id::new(("report", st.node)))
@@ -562,10 +564,13 @@ fn body(ui: &mut Ui, doc: &mut Doc, node: &Node, st: &mut ReportState, size: egu
             }
         }
         Tab::Discharge | Tab::Storage => rating_tab(ui, project, node, r, st, size),
-        Tab::Events => {
-            let all = doc.all_results.as_deref().unwrap_or(&[]);
-            events_tab(ui, project, node, all, size);
-        }
+        Tab::Events => match doc.all_results.as_deref() {
+            Some(all) => events_tab(ui, project, node, all, size),
+            None => {
+                let (done, total) = doc.events_job.as_ref().map(|j| j.progress()).unwrap_or((0, 0));
+                calculating(ui, done, total, size);
+            }
+        },
         Tab::Sizing => sizing_tab(ui, project, node, r, st, size),
         Tab::Tr55 => {
             let lines = match &r.detail {
@@ -584,6 +589,24 @@ fn body(ui: &mut Ui, doc: &mut Doc, node: &Node, st: &mut ReportState, size: egu
             profile_view(ui, &prof, size);
         }
     }
+}
+
+/// What the Events tab shows while its events are calculated.
+fn calculating(ui: &mut Ui, done: usize, total: usize, size: egui::Vec2) {
+    ui.allocate_ui(size, |ui| {
+        ui.set_min_size(size);
+        ui.vertical_centered(|ui| {
+            ui.add_space((size.y * 0.35).max(8.0));
+            ui.horizontal(|ui| {
+                ui.add_space((size.x * 0.5 - 140.0).max(0.0));
+                ui.spinner();
+                ui.label(format!("Calculating every rainfall event: {} of {total} done", done.min(total)));
+            });
+            ui.add_space(6.0);
+            let frac = if total > 0 { done as f32 / total as f32 } else { 0.0 };
+            ui.add(egui::ProgressBar::new(frac).desired_width((size.x * 0.6).min(360.0)));
+        });
+    });
 }
 
 fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &mut ReportState, size: egui::Vec2) {

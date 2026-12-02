@@ -115,6 +115,7 @@ impl WaveStormApp {
 
     pub fn new() -> Self {
         applog::install();
+        doc::set_background(true);
         applog::record(&issue::environment("(starting)"));
         Self::with(Platform::default(), Prefs::load(), true)
     }

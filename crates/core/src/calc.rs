@@ -1108,21 +1108,33 @@ fn route_pond(
         // Zero-storage pond: outflow equals inflow; find the headwater that passes it.
         let mut el = Vec::with_capacity(n);
         for (i, q) in inflow.q.iter().enumerate() {
+            pump_states.push(initial.clone());
+            // A dry step (or an unreadable flow) stays at the bottom.
+            if q.is_nan() || *q <= 0.0 {
+                el.push(bottom);
+                continue;
+            }
             let t = inflow.time(i);
-            let flows =
-                |e: f64| outlets::evaluate(&pond.devices, e, &|r| tw_of(r, e, i), &pond.storage, &initial, t).total();
-            let (mut lo, mut hi) = (bottom, bottom + 1.0);
+            let mut excess = |e: f64| {
+                outlets::evaluate(&pond.devices, e, &|r| tw_of(r, e, i), &pond.storage, &initial, t).total() - q
+            };
+            let (lo, mut hi) = (bottom, bottom + 1.0);
+            let mut f_hi = excess(hi);
             let mut guard = 0;
-            while flows(hi) < *q && guard < 40 {
+            while f_hi < 0.0 && guard < 40 {
                 hi += (hi - bottom) * 2.0;
+                f_hi = excess(hi);
                 guard += 1;
             }
-            for _ in 0..60 {
-                let mid = 0.5 * (lo + hi);
-                if flows(mid) < *q { lo = mid } else { hi = mid }
-            }
-            el.push(if *q > 0.0 { 0.5 * (lo + hi) } else { bottom });
-            pump_states.push(initial.clone());
+            let f_lo = excess(lo);
+            el.push(if f_lo >= 0.0 {
+                lo
+            } else if f_hi.is_nan() || f_hi < 0.0 {
+                // The outlets never pass this much: the highest elevation tried.
+                hi
+            } else {
+                routing::brent(lo, hi, f_lo, f_hi, 1e-9, &mut excess)
+            });
         }
         elevation = el;
         storage = vec![0.0; n];

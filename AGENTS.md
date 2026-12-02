@@ -549,6 +549,20 @@ Keep this section updated at the end of every session.
   desktop; the web build keeps its console logger). "Check for Updates..." asks GitHub now and
   always answers (`update::Check`: checking / latest / failed with a releases-page link); a
   newer release gets the usual popup. The browser version answers "latest" without asking.
+- Calculation speed (2026-12-02, user report: the Events tab froze on a 5-pond Dyn-Stor-Ind
+  `.hcp` project). User direction: slow is fine, accuracy first. `routing::level_pool` finds
+  each step's elevation with Brent's method (`routing::brent`, tolerance 1e-7 ft as before)
+  instead of bisecting from the pond bottom, and zero-storage ponds skip dry steps and use it
+  too: 2.6 s → 0.7 s per event on that project; every node's peaks, times and volumes for six
+  events match the old solver within 4e-5 relative (elevations within 3e-6 ft). Dyn-Stor-Ind
+  needs ~6 network passes there; each pond step needs ~8 outlet evaluations (~0.75 µs each).
+  The Events tab calculates in the background (`doc::EventsJob`: a worker thread on the
+  desktop, one event per frame in the browser; dropped and restarted when the project changes)
+  and shows a spinner and progress bar meanwhile. `doc::set_background` is on only in
+  `WaveStormApp::new()`; automated runs calculate at once (`tests/events_progress.rs` turns it
+  on in its own binary). Still synchronous: the single-event recalculation after every edit,
+  on open and on event change (~0.7 s on that project), and auto-sizing, which runs a full
+  calculation per size tried. Measured fast: PDF report 0.03 s, pond Sizing tab 7 ms/frame.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.
