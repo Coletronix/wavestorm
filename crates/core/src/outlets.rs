@@ -473,15 +473,13 @@ pub fn broad_crested_coefficient(head: f64, breadth: f64) -> f64 {
 
 /// Coefficient table for reporting a broad-crested weir: heads up to the first constant run.
 pub fn broad_crested_table(breadth: f64) -> Vec<(f64, f64)> {
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    for h in BC_HEADS {
-        let c = (broad_crested_coefficient(h, breadth) * 100.0).round() / 100.0;
-        out.push((h, c));
-        if out.len() > 2 && out.iter().rev().take(2).all(|(_, v)| (*v - c).abs() < 1e-9) && h >= 4.0 {
-            out.pop();
-            break;
-        }
-    }
+    let mut out: Vec<(f64, f64)> =
+        BC_HEADS.iter().map(|&h| (h, (broad_crested_coefficient(h, breadth) * 100.0).round() / 100.0)).collect();
+    // The table ends where the coefficient stops changing (it holds beyond the last head), as
+    // the reference application lists it: 14 heads for a 2.5' breadth, 8 for 18', 5 for 0.5'.
+    let last = out.last().map(|p| p.1).unwrap_or(0.0);
+    let keep = out.iter().rposition(|p| (p.1 - last).abs() > 1e-9).map_or(1, |i| i + 2);
+    out.truncate(keep);
     out
 }
 
@@ -1303,6 +1301,10 @@ mod tests {
         let t = broad_crested_table(2.5);
         let coefs: Vec<f64> = t.iter().map(|p| p.1).collect();
         assert_eq!(coefs, vec![2.48, 2.60, 2.60, 2.60, 2.64, 2.65, 2.68, 2.75, 2.74, 2.76, 2.89, 3.05, 3.19, 3.32]);
+        // As a user's interchange file lists them (breadths 18' and 0.5').
+        let coefs = |b| broad_crested_table(b).iter().map(|p| p.1).collect::<Vec<f64>>();
+        assert_eq!(coefs(18.0), vec![2.68, 2.70, 2.70, 2.64, 2.63, 2.64, 2.64, 2.63]);
+        assert_eq!(coefs(0.5), vec![2.80, 2.92, 3.08, 3.30, 3.32]);
     }
 
     #[test]

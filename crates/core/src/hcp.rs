@@ -540,6 +540,11 @@ fn understood(all: &[ForeignEntry], f: &ForeignEntry, data: Option<&NodeData>) -
         _ if scope.starts_with("TC:") => key == "cinterval" || key == "clength",
         // The row's CN is read; this is only the index of the table row it came from.
         _ if scope.starts_with("AREA:") => key == "cnindex",
+        // Storage recalculated from the stage areas ("Listed below (Recalc)"), which is how
+        // WAVEStorm always does it; a stored table instead (Recalc=False) is listed.
+        _ if scope.starts_with("STORAGE:") && !scope.contains(":STAGE:") => {
+            key == "recalc" && f.value.trim().eq_ignore_ascii_case("true")
+        }
         // A broad-crested weir's coefficient table: ours is computed from the breadth.
         _ if scope.starts_with("DEVICE:") && key == "stage" => {
             let k: Option<usize> = scope.strip_prefix("DEVICE:").and_then(|k| k.parse().ok());
@@ -750,7 +755,9 @@ fn import_node(
             NodeData::Reach(reach)
         }
         NodeType::Pond => {
-            let mut pond = Pond { large_units: head.flag("LargeAreas").unwrap_or(true), ..Pond::default() };
+            // No LargeAreas key: small units (the reference application's report of a user's pond
+            // without the key gives "Surf.Area= 14,020 sf Storage= 32,196 cf").
+            let mut pond = Pond { large_units: head.flag("LargeAreas").unwrap_or(false), ..Pond::default() };
             if let Some(tw) = head.num("Tailwater") {
                 pond.tailwater = [Tailwater::Fixed(tw); 3];
             }
@@ -1059,10 +1066,12 @@ fn device_from(r: &mut Rec) -> Option<OutletDevice> {
                 grate: None,
             }
         }
+        // SideZ: end slopes (horizontal per vertical), printed by the reference application as
+        // "20.0' long + 6.0 '/' SideZ x 18.0' breadth".
         "bcrweir" => DeviceKind::BroadCrestedWeir {
             length: r.num("Length").unwrap_or(0.0),
             breadth: r.num("Breadth").unwrap_or(0.0),
-            side_z: 0.0,
+            side_z: r.num("SideZ").unwrap_or(0.0),
             rise: None,
         },
         // Exfiltration at a velocity (ft/s) over the water's surface area, up to MaxElev. Per
@@ -1560,7 +1569,7 @@ fn export_device(o: &mut Out, d: &OutletDevice, f: &[ForeignEntry], scope: &str)
             o.num("C", *cd);
             o.kv("Plane", if *plane == Plane::Horizontal { "Horiz" } else { "Vert" });
         }
-        DeviceKind::BroadCrestedWeir { length, breadth, .. } => {
+        DeviceKind::BroadCrestedWeir { length, breadth, side_z, .. } => {
             o.kv("Type", "BCRWeir");
             if !d.description.is_empty() {
                 o.kv("Desc", &d.description);
@@ -1569,6 +1578,9 @@ fn export_device(o: &mut Out, d: &OutletDevice, f: &[ForeignEntry], scope: &str)
             o.kv("Routing", &routing_text(d.routing));
             o.num("Length", *length);
             o.num("Breadth", *breadth);
+            if *side_z != 0.0 {
+                o.num("SideZ", *side_z);
+            }
             if !has_foreign(f, scope, "Stage") {
                 for (h, c) in outlets::broad_crested_table(*breadth) {
                     o.kv("Stage", &format!("{} {}", fmt(h), fmt(c)));
@@ -2077,6 +2089,75 @@ mod tests {
         assert!((d.peak_storage - 32_196.0).abs() / 32_196.0 < 0.01, "storage {}", d.peak_storage);
         let af = res.outflow.volume_cf() / 43_560.0;
         assert!((af - 1.885).abs() < 0.005, "outflow volume {af} af");
+
+        // The summary says what the report says, where the numbers agree.
+        let mut p = p;
+        p.settings.current_event = p.settings.events.iter().position(|e| e.name == "100 year").unwrap_or(0);
+        let r = calc::calculate(&p);
+        let text = crate::report::node_summary(&p, &r, p.by_label("24P").unwrap()).join("\n");
+        for line in [
+            "Inflow Area = 5.173 ac, 26.45% Impervious",
+            "Volume=       1.885 af",
+            "Secondary =      0.00 cfs @  0.00 hrs",
+            "    Routed to Reach 29R : outflow to North Sinnemahoning",
+            "TW=0.00' (Dynamic Tailwater)",
+            "Plug-Flow detention time=",
+            "calculated for 1.885 af (100% of inflow)",
+            "66,870 cf  Custom Stage Data (Prismatic)",
+            "2299.00         14,084          6,852         32,786",
+            "12.0\" Round Culvert L= 65.0' CPP, square edge headwall, Ke= 0.500",
+            "n= 0.013, Flow Area= 0.79 sf",
+            "24.0\" x 24.0\" Horiz. Orifice/Grate C= 0.600",
+            "Limited to weir flow at low heads",
+            "4.700 in/hr Exfiltration over Surface area below 2297.00'",
+            "20.0' long + 6.0 '/' SideZ x 18.0' breadth Broad-Crested Rectangular Weir",
+            "Coef. (English) 2.68 2.70 2.70 2.64 2.63 2.64 2.64 2.63\n",
+            "3=Exfiltration (Passes < 1.21 cfs potential flow)",
+            "4=Broad-Crested Rectangular Weir ( Controls 0.00 cfs)",
+        ] {
+            assert!(text.contains(line), "{line:?} missing from\n{text}");
+        }
+        // The file keeps each node's messages: 24P had none (its underdrain culvert lies below
+        // the storage but is fed only through the grate and exfiltration), 29R hint 40.
+        let codes: Vec<(u16, String)> =
+            r.messages.iter().filter_map(|m| Some((m.code, p.node(m.node?)?.label()))).collect();
+        assert_eq!(codes, vec![(40, "29R".to_string())]);
+    }
+
+    #[test]
+    fn weir_side_slopes_and_pond_units_read_and_write() {
+        let lines = [
+            header().as_str(),
+            "FileUnits=English",
+            "[NODE]",
+            "Number=1P",
+            "Type=Pond",
+            "XYPos=0 0",
+            "[DEVICE]",
+            "Type=BCRWeir",
+            "Invert=2299",
+            "Routing=Secondary",
+            "Length=4",
+            "Breadth=0.5",
+            "SideZ=1",
+            "Stage=0.2 2.8",
+            "Stage=0.4 2.92",
+            "Stage=0.6 3.08",
+            "Stage=0.8 3.3",
+            "Stage=1 3.32",
+        ]
+        .join("\r\n");
+        // The coefficient table is the standard one for a 0.5' breadth: nothing to report.
+        let (p, w) = import(&lines).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        let NodeData::Pond(pd) = &p.nodes[0].data else { panic!() };
+        // No LargeAreas key: the pond's storage is in small units.
+        assert!(!pd.large_units);
+        assert!(matches!(pd.devices[0].kind, DeviceKind::BroadCrestedWeir { side_z, .. } if side_z == 1.0));
+        let text = export(&p);
+        assert!(text.contains("SideZ=1\r\n"), "{text}");
+        assert!(text.contains("Stage=1 3.32\r\n") && !text.contains("Stage=1.2"), "{text}");
+        assert_eq!(crate::hcp_check::losses(&p), Vec::<String>::new());
     }
 
     #[test]

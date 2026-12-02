@@ -251,18 +251,29 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
         (NodeData::Pond(pond), Detail::Pond(d)) => {
             let unused_storage = pond.zero_storage && !pond.storage.is_empty();
             let pond = &*pond.routed();
+            // A pond's small units are for its storage and surface areas only: its inflow area
+            // and hydrograph volumes stay in the project's units ("Inflow Area = 5.173 ac ...
+            // Volume= 1.885 af" beside "Surf.Area= 14,020 sf Storage= 32,196 cf").
+            let storage_units = u;
+            let u = &project.units;
             reach_header(&mut out, project, u, r, &results.event);
+            // Every route a device leads to, flowing or not ("Secondary = 0.00 cfs @ 0.00 hrs"),
+            // each followed by where it goes, as the reference application prints them.
             for (k, name) in OUT_NAMES.iter().enumerate() {
-                if (r.routes[k].has_flow() || (k == 0 && pond.devices.iter().any(|_| true)))
-                    && pond
-                        .devices
-                        .iter()
-                        .enumerate()
-                        .any(|(i, _)| final_routing(&pond.devices, i).and_then(route_index) == Some(k))
+                if pond
+                    .devices
+                    .iter()
+                    .enumerate()
+                    .any(|(i, _)| final_routing(&pond.devices, i).and_then(route_index) == Some(k))
                 {
                     out.push(peak_line(name, u, &r.routes[k]));
+                    if let Some(to) = node.outflows.get(k).copied().flatten().and_then(|id| project.node(id)) {
+                        out.push(format!("    Routed to {} {} : {}", to.node_type().label(), to.label(), to.name));
+                    }
                 }
             }
+            let project_units = u;
+            let u = storage_units;
             out.push(String::new());
             out.push(format!("Routing by {} method, {span}", s.pond_method.label()));
             if pond.storage.is_empty() {
@@ -314,7 +325,7 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
                 out.push(format!(
                     "Plug-Flow detention time= {:.1} min calculated for {} ({:.0}% of inflow)",
                     pf,
-                    u.fmt_volume(d.detention.plug_volume),
+                    project_units.fmt_volume(d.detention.plug_volume),
                     pct
                 ));
             }
@@ -343,27 +354,33 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
                             kind,
                             crate::storage::CustomKind::AreaPrismatic | crate::storage::CustomKind::AreaConic
                         );
+                        // Inc.Store: storage gained since the row above (the reference's column).
                         out.push(format!(
-                            "{:>12} {:>14} {:>14}",
+                            "{:>12} {:>14} {:>14} {:>14}",
                             format!("Elevation({})", if u.metric() { "m" } else { "ft" }),
                             if is_area {
                                 format!("Surf.Area({})", u.area_label())
                             } else {
                                 format!("Value({})", u.volume_label())
                             },
+                            format!("Inc.Store({})", u.volume_label()),
                             format!("Cum.Store({})", u.volume_label())
                         ));
+                        let mut below: Option<f64> = None;
                         for (e, a) in elevations.iter().zip(values) {
                             let cum = pond.storage.storage(*e);
+                            let inc = below.map_or(0.0, |b| cum - b);
+                            below = Some(cum);
                             let shown = if is_area {
                                 group(u.area(*a), u.area_dp())
                             } else {
                                 group(u.volume(*a), u.volume_dp())
                             };
                             out.push(format!(
-                                "{:>12} {:>14} {:>14}",
+                                "{:>12} {:>14} {:>14} {:>14}",
                                 format!("{:.dp$}", u.len(*e), dp = u.elev_dp()),
                                 shown,
+                                group(u.volume(inc), u.volume_dp()),
                                 group(u.volume(cum), u.volume_dp())
                             ));
                         }
@@ -387,14 +404,35 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
                     }
                 }
                 out.push(String::new());
+                let dynamic = s.pond_method == crate::project::PondMethod::DynStorInd;
+                let no_flow = crate::outlets::OutletFlows::default();
                 for (k, (name, analysis)) in OUT_NAMES.iter().zip(&d.device_analysis).enumerate() {
-                    let Some((step, q, flows)) = analysis else { continue };
-                    let t = r.inflow.time(*step);
-                    let hw = d.elevation.get(*step).copied().unwrap_or(0.0);
+                    // A route that never flowed is still listed, at the start ("Secondary OutFlow
+                    // Max=0.00 cfs @ 0.00 hrs HW=2,295.83' ... ( Controls 0.00 cfs)").
+                    let routed_here = pond
+                        .devices
+                        .iter()
+                        .enumerate()
+                        .any(|(i, _)| final_routing(&pond.devices, i).and_then(route_index) == Some(k));
+                    let (step, q, flows) = match analysis {
+                        Some((step, q, flows)) => (*step, *q, flows),
+                        None if routed_here && k < 3 => (0, 0.0, &no_flow),
+                        None => continue,
+                    };
+                    let t = if analysis.is_some() { r.inflow.time(step) } else { 0.0 };
+                    let hw = d.elevation.get(step).copied().unwrap_or(0.0);
                     let tw = if k < 3 {
                         match pond.tailwater[k] {
                             Tailwater::Fixed(e) => format!(" TW={} (Fixed TW Elev= {})", u.fmt_elev(e), u.fmt_elev(e)),
                             Tailwater::Differential(dd) => format!(" TW={} (Differential TW)", u.fmt_elev(hw - dd)),
+                            // Dynamic tailwater with nothing downstream to give an elevation
+                            // reads 0.00', as the reference application prints it.
+                            Tailwater::Dynamic => {
+                                format!(" TW={} (Dynamic Tailwater)", u.fmt_elev(d.tailwater[k].unwrap_or(0.0)))
+                            }
+                            Tailwater::Free if dynamic => {
+                                format!(" TW={} (Dynamic Tailwater)", u.fmt_elev(d.tailwater[k].unwrap_or(0.0)))
+                            }
                             _ => d.tailwater[k]
                                 .map(|e| format!(" TW={} (Dynamic Tailwater)", u.fmt_elev(e)))
                                 .unwrap_or_else(|| " (Free Discharge)".into()),
@@ -405,7 +443,7 @@ pub fn node_summary(project: &Project, results: &Results, node: &Node) -> Vec<St
                     out.push(format!(
                         "{} OutFlow  Max={} @ {:.2} hrs HW={}{tw}",
                         name,
-                        u.fmt_flow(*q),
+                        u.fmt_flow(q),
                         t,
                         u.fmt_elev(hw)
                     ));
@@ -465,14 +503,23 @@ fn device_tree(
     let vel = flows.velocities.get(i).copied().unwrap_or(0.0);
     let feeders: Vec<usize> =
         pond.devices.iter().enumerate().filter(|(_, d)| d.routing == Routing::Device(i)).map(|(j, _)| j).collect();
-    let name = if dev.description.is_empty() { dev.kind.label().to_string() } else { dev.description.clone() };
+    // The analysis names an orifice without its plane ("2=Orifice/Grate"), as the reference does.
+    let name = match (&dev.kind, dev.description.is_empty()) {
+        (_, false) => dev.description.clone(),
+        (DeviceKind::Orifice { .. }, true) => "Orifice/Grate".to_string(),
+        _ => dev.kind.label().to_string(),
+    };
+    // A device feeding another that limits the flow passes less than it could ("2=Orifice/Grate
+    // (Passes < 18.85 cfs potential flow)" under a culvert in barrel control).
+    let held_back = matches!(dev.routing, Routing::Device(_)) && q + 1e-9 < pot;
     let control = match flows.controls.get(i).copied().flatten() {
         _ if !feeders.is_empty() && q + 1e-9 < pot => {
             format!("(Passes {} of {} potential flow)", u.fmt_flow(q), u.fmt_flow(pot))
         }
+        _ if held_back => format!("(Passes < {} potential flow)", u.fmt_flow(pot)),
         Some(Control::None) | None => format!("( Controls {})", u.fmt_flow(0.0)),
         Some(c) => {
-            let v = if vel > 0.0 { format!(" @ {:.1} {}", u.vel(vel), u.vel_label()) } else { String::new() };
+            let v = if vel > 0.0 { format!(" @ {:.2} {}", u.vel(vel), u.vel_label()) } else { String::new() };
             format!("({} {}{v})", c.label(), u.fmt_flow(q))
         }
     };
@@ -619,19 +666,31 @@ pub fn device_text(dev: &crate::outlets::OutletDevice, u: &Units) -> Vec<String>
                 format!("{} x {}", inch(*width), inch(*height))
             };
             let slope = if *length > 0.0 { (dev.invert - outlet_invert) / length } else { 0.0 };
+            // The current reference report: `12.0" Round Culvert L= 65.0' CPP, square edge
+            // headwall, Ke= 0.500` / `Inlet / Outlet Invert= ... S= 0.0051 '/' Cc= 0.900` /
+            // `n= 0.013, Flow Area= 0.79 sf`. Only the round form has been seen.
+            let first = if *shape == crate::geometry::PipeShape::Round {
+                format!("{size} Round {}{mult}L= {} {}, Ke= {:.3}", name("Culvert"), ft(*length), entrance, ke)
+            } else {
+                format!("{size}{mult}x {} long {} {}, Ke= {:.3}", ft(*length), name("Culvert"), entrance, ke)
+            };
+            let section = crate::geometry::Section::Pipe { shape: *shape, width: *width, height: *height, fill: 0.0 };
+            let area = section.props(section.full_depth()).area;
+            let flow_area =
+                if u.metric() { format!("{:.2} m²", area * 0.092_903_04) } else { format!("{area:.2} sf") };
             vec![
-                format!("{size}{mult}x {} long {} {}, Ke= {:.3}", ft(*length), name("Culvert"), entrance, ke),
+                first,
                 format!(
-                    "Inlet / Outlet Invert= {} / {}  S= {:.4} '/'  Cc= {:.3}",
+                    "Inlet / Outlet Invert= {} / {} S= {:.4} '/' Cc= {:.3}",
                     u.fmt_elev(dev.invert),
                     u.fmt_elev(*outlet_invert),
                     slope,
                     cc
                 ),
-                format!("n= {n:.3}"),
+                format!("n= {n:.3}, Flow Area= {flow_area}"),
             ]
         }
-        DeviceKind::Orifice { shape, plane, cd, columns, rows, .. } => {
+        DeviceKind::Orifice { shape, plane, cd, columns, rows, weir_at_low_head, .. } => {
             let dir = match plane {
                 Plane::Horizontal => "Horiz.",
                 Plane::Vertical => "Vert.",
@@ -639,11 +698,15 @@ pub fn device_text(dev: &crate::outlets::OutletDevice, u: &Units) -> Vec<String>
             };
             let size = match shape {
                 OpeningShape::Circular { diameter } => inch(*diameter),
-                OpeningShape::Rectangular { width, height } => format!("{} W x {} H", inch(*width), inch(*height)),
+                OpeningShape::Rectangular { width, height } => format!("{} x {}", inch(*width), inch(*height)),
             };
             let grid =
                 if *columns > 1 || *rows > 1 { format!(" X {columns} cols X {rows} rows") } else { String::new() };
-            vec![format!("{size}{grid}{mult}{dir} {} C= {cd:.3}", name("Orifice/Grate"))]
+            let mut lines = vec![format!("{size}{grid}{mult}{dir} {} C= {cd:.3}", name("Orifice/Grate"))];
+            if *weir_at_low_head {
+                lines.push("Limited to weir flow at low heads".into());
+            }
+            lines
         }
         DeviceKind::SharpCrestedWeir { length, end_contractions, .. } => {
             vec![format!(
@@ -653,11 +716,12 @@ pub fn device_text(dev: &crate::outlets::OutletDevice, u: &Units) -> Vec<String>
                 name("")
             )]
         }
-        DeviceKind::BroadCrestedWeir { length, breadth, .. } => {
+        DeviceKind::BroadCrestedWeir { length, breadth, side_z, .. } => {
             let t = broad_crested_table(*breadth);
+            let sides = if *side_z > 0.0 { format!(" + {side_z:.1} '/' SideZ") } else { String::new() };
             vec![
                 format!(
-                    "{} long x {} breadth{mult}{}",
+                    "{} long{sides} x {} breadth{mult}{}",
                     ft(*length),
                     ft(*breadth),
                     name("Broad-Crested Rectangular Weir")
@@ -681,14 +745,16 @@ pub fn device_text(dev: &crate::outlets::OutletDevice, u: &Units) -> Vec<String>
         DeviceKind::CustomWeir { points, coefficient } => {
             vec![format!("{} ({} points) C= {coefficient:.2}", name("Custom Weir/Orifice"), points.len())]
         }
-        DeviceKind::Exfiltration { mode, .. } => {
+        DeviceKind::Exfiltration { mode, max_elevation, .. } => {
+            // "... over Surface area below 2,297.00'", as the reference application prints it.
+            let below = max_elevation.map(|m| format!(" below {}", u.fmt_elev(m))).unwrap_or_default();
             let what = match mode {
                 crate::outlets::ExfilMode::ConstantFlow { flow } => format!("{} Constant", u.fmt_flow(*flow)),
                 crate::outlets::ExfilMode::SurfaceVelocity { velocity } => {
-                    format!("{:.3} in/hr Exfiltration over Surface area", velocity * 12.0 * 3600.0)
+                    format!("{:.3} in/hr Exfiltration over Surface area{below}", velocity * 12.0 * 3600.0)
                 }
                 crate::outlets::ExfilMode::WettedVelocity { velocity } => {
-                    format!("{:.3} in/hr Exfiltration over Wetted area", velocity * 12.0 * 3600.0)
+                    format!("{:.3} in/hr Exfiltration over Wetted area{below}", velocity * 12.0 * 3600.0)
                 }
                 crate::outlets::ExfilMode::Conductivity { ks, groundwater, .. } => format!(
                     "{:.3} in/hr Conductivity to Groundwater Elev= {}",
@@ -696,7 +762,7 @@ pub fn device_text(dev: &crate::outlets::OutletDevice, u: &Units) -> Vec<String>
                     u.fmt_elev(*groundwater)
                 ),
             };
-            vec![format!("{what}{mult}{}", name(""))]
+            vec![format!("{what}{mult}{}", name("")).trim_end().to_string()]
         }
         DeviceKind::Special { table, .. } => {
             vec![format!("{} ({} points)", name("Special & User-Defined"), table.len())]

@@ -538,7 +538,28 @@ Keep this section updated at the end of every session.
   2,298.96', storage +0.2 %, all inflow drained;
   `hcp::tests::infiltration_basin_sample_matches_its_report`, sample in gitignored
   `reference_images/expert_reference/`). Open: 24P's inflow peak is 3.6 % low (28.06 vs
-  29.11 cfs), from upstream (5-min Tc subcatchment 21S and the ponds feeding 24P).
+  29.11 cfs; inflow centroid 799.4 vs 797.3 min, so the detention times run 2 min long).
+  Investigated 2026-12-02: not dynamic tailwater (+0.08 cfs), dt (<0.1), CN weighting
+  (weighted-Q moves it further off; both give the report's 1.885 af) or 29P (zero storage:
+  passes 29S exactly). Either runoff peaks ~4 % high for Tc 5-10 min (outside the validated
+  1-2 %) or the three Ke 0.9 (projecting) culvert ponds 18P/22P/23P release ~12 % more:
+  inlet control as an orifice with Cd = Cc/(1+Ke) was only ever checked for Ke 0.5, and
+  Ke 0.5 on them alone gives +0.48 cfs. Needs the reference's summaries for 21S and
+  18P/22P/23P (their device analysis shows the culvert control and HW).
+  Report parity from that page (2026-12-02): pond summaries keep inflow area and volumes in
+  project units and only storage/areas in the pond's (pond `LargeAreas` absent = small units);
+  every route a device leads to is listed (zero flow too) with "Routed to {type} {node} :
+  {name}"; zero-flow routes get an analysis block at the start; Dyn-Stor-Ind with no
+  downstream elevation prints "TW=0.00' (Dynamic Tailwater)"; feeders held back by the device
+  they feed print "(Passes < X potential flow)"; device velocities 2 decimals; orifices are
+  "Orifice/Grate" in the analysis; round culverts print "12.0\" Round Culvert L= 65.0' ...",
+  "n= 0.013, Flow Area= 0.79 sf"; rectangular openings `24.0" x 24.0"` plus "Limited to weir
+  flow at low heads"; exfiltration "below {MaxElev}"; stage tables have Inc.Store. BCR weir
+  `SideZ` is read/written (`side_z`); `broad_crested_table` ends at the start of the final
+  constant run, as files list it. Hint 44 is skipped for a device other devices feed (the
+  file keeps each node's messages: 24P had none). `Recalc=True` on storage is understood.
+  Still different: elevations print without thousands separators ("2298.96'" vs
+  "2,298.96'"), no "(Recalc)" after the storage description, `nDesc` (n description) unused.
   `.hcp` numbers now round to 12 significant digits (`round12`), not 10 decimals.
   Calc warning 700 (WAVEStorm's own number): exfiltration over the wetted area on storage
   without sides (stage-area data) would pass nothing.

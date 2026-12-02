@@ -1051,8 +1051,13 @@ fn route_pond(
                 format!("{} Outlet Device {} is above defined storage", node.label(), i + 1),
             ));
         }
+        // Not for a device that other devices feed (an underdrain pipe below the basin): the
+        // reference application saved no such hint with a user's infiltration basin whose
+        // culvert, fed by a grate and exfiltration, lies below the storage.
+        let fed = pond.devices.iter().any(|o| o.routing == Routing::Device(i));
         if let Some(b) = pond.storage.bottom()
             && d.invert < b
+            && !fed
             && !matches!(d.kind, outlets::DeviceKind::Exfiltration { .. })
         {
             msgs.push(Message::new(
