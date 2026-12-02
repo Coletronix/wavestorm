@@ -522,10 +522,14 @@ Keep this section updated at the end of every session.
   copy without storage, so outflow = inflow and the headwater comes from the outlets; the
   volumes are kept. calc, profile, reports and the rating tab use `routed()`. A pond with no
   volumes was already routed this way. The reference application has the same option ("zero
-  storage" vs "Detention Pond", per its public storm-sewer and flow-diversion pages), but the
-  `.hcp` key it writes is unknown (no sample file): such a file's key is now listed in the
-  Import Report rather than dropped, and an `.hcp` save of a zero-storage pond that has
-  volumes reports the setting as lost. Open: map the key on import/export once a sample shows it.
+  storage" vs "Detention Pond", per its public storm-sewer and flow-diversion pages). Resolved
+  2026-12-02 from a user's sample saved by the reference application (v10.20): the `.hcp`
+  format has no key for it; a negligible-storage pond is simply a `[NODE]` with no `[STORAGE]`
+  or `[STAGE]` records. Import sets `zero_storage` when a pond has none; export writes no
+  storage for a zero-storage pond, and `hcp_check::losses` lists any kept-but-unused volumes
+  as "Unused storage of zero-storage ponds" (`hcp::tests::pond_without_storage_records_is_a_zero_storage_pond`).
+  The same sample has `Type=Exfilt` with `Velocity=` (ft/s) and `MaxElev=` and no area-basis
+  key; it is reported as unsupported (open: surface or wetted area is not yet known).
 - Update check (2026-11-27, user request): at the first frame the desktop app (not headless,
   not wasm) sends `net::Fetch::LatestRelease` (GitHub `releases/latest` API, needs a
   User-Agent) unless `Prefs::check_updates` is off (Settings > General checkbox, desktop only).

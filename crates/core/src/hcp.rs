@@ -827,6 +827,10 @@ fn import_node(
                 }
             }
             finish(volume.take(), &mut pond);
+            // The format has no key for negligible storage: a catch basin, manhole or flow
+            // splitter is a pond with no storage records at all (issue #8, from a sample saved
+            // by the reference application). Such a pond is routed the same either way.
+            pond.zero_storage = vol_no == 0;
             for (k, i) in child_idx(&mut used, "DEVICE").into_iter().enumerate() {
                 let Some(c) = raw.children.get(i) else { continue };
                 let mut r = Rec::new(c);
@@ -1265,8 +1269,12 @@ fn export_node(o: &mut Out, project: &Project, n: &Node) {
         }
         NodeData::Reach(r) => export_reach_stages(o, r, f),
         NodeData::Pond(p) => {
-            for (k, v) in p.storage.volumes.iter().enumerate() {
-                export_volume(o, v, f, k);
+            // Negligible storage is written as a pond with no storage records, which is how the
+            // format marks it; storage kept but unused is lost (`hcp_check::losses` says so).
+            if !p.zero_storage {
+                for (k, v) in p.storage.volumes.iter().enumerate() {
+                    export_volume(o, v, f, k);
+                }
             }
             for (k, d) in p.devices.iter().enumerate() {
                 export_device(o, d, f, &format!("DEVICE:{k}"));
@@ -1712,6 +1720,65 @@ mod tests {
     }
 
     #[test]
+    fn pond_without_storage_records_is_a_zero_storage_pond() {
+        // Issue #8: the reference application writes a negligible-storage pond (a catch basin)
+        // as a pond with no [STORAGE] or [STAGE] records; the layout follows a user's sample.
+        let lines = [
+            header().as_str(),
+            "FileUnits=English",
+            "[NODE]",
+            "Number=1P",
+            "Type=Pond",
+            "Name=CB-1",
+            "XYPos=0 0",
+            "Outflow=2P",
+            "Outflow=2P",
+            "[DEVICE]",
+            "Type=Culvert",
+            "Routing=Primary",
+            "Invert=96",
+            "OutletInvert=95",
+            "Length=100",
+            "Diam=1",
+            "n=0.013",
+            "Ke=0.5",
+            "CC=0.9",
+            "[NODE]",
+            "Number=2P",
+            "Type=Pond",
+            "XYPos=0 -1",
+            "[STORAGE]",
+            "[STAGE]",
+            "Elev=90",
+            "Area=0",
+            "[STAGE]",
+            "Elev=100",
+            "Area=1000",
+        ]
+        .join("\r\n");
+        let (p, w) = import(&lines).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        let pond = |p: &Project, i: usize| match &p.nodes[i].data {
+            NodeData::Pond(pond) => pond.clone(),
+            _ => panic!("not a pond"),
+        };
+        assert!(pond(&p, 0).zero_storage && pond(&p, 0).storage.is_empty());
+        assert!(!pond(&p, 1).zero_storage);
+
+        // Written back the same way: a zero-storage pond's unused storage is left out.
+        let mut p = p;
+        let storage = pond(&p, 1).storage;
+        if let NodeData::Pond(cb) = &mut p.nodes[0].data {
+            cb.storage = storage;
+        }
+        let text = String::from_utf8_lossy(&export_bytes(&p)).into_owned();
+        assert_eq!(text.matches("[STORAGE]").count(), 1, "{text}");
+        let (q, _) = import_bytes(&export_bytes(&p)).unwrap();
+        assert!(pond(&q, 0).zero_storage && pond(&q, 0).storage.is_empty());
+        assert!(!pond(&q, 1).zero_storage && !pond(&q, 1).storage.is_empty());
+    }
+
+    #[test]
     fn values_it_cannot_read_are_reported_not_defaulted() {
         let lines = [
             header().as_str(),
@@ -1722,7 +1789,7 @@ mod tests {
             "Type=Pond",
             "FloodElev=high",
             "LargeAreas=maybe",
-            "Storage=Negligible",
+            "Gauge=Brass",
             "[DEVICE]",
             "Type=Orifice",
             "Routing=Sideways",
@@ -1744,7 +1811,7 @@ mod tests {
         for item in [
             "FloodElev=high",
             "LargeAreas=maybe",
-            "Storage=Negligible",
+            "Gauge=Brass",
             "outlet device 1: Routing=Sideways",
             "outlet device 1: Plane=Diagonal",
             "outlet device 2: Stage (2 rows)",

@@ -24,6 +24,21 @@ pub fn losses(project: &Project) -> Vec<String> {
     if p.terrain.take().is_some() {
         out.push("Ground elevations (terrain)".to_string());
     }
+    // The format marks negligible storage by leaving storage out, so storage a zero-storage
+    // pond keeps but does not use is not written.
+    let mut unused = Vec::new();
+    for n in &mut p.nodes {
+        if let crate::project::NodeData::Pond(pond) = &mut n.data
+            && pond.zero_storage
+            && !pond.storage.is_empty()
+        {
+            pond.storage = Default::default();
+            unused.push(n.label());
+        }
+    }
+    if !unused.is_empty() {
+        out.push(format!("Unused storage of zero-storage ponds ({})", unused.join(", ")));
+    }
     let back = match crate::hcp::import_bytes(&crate::hcp::export_bytes(&p)) {
         Ok((mut q, _)) => {
             // A pond with no storage passes its inflow either way.
@@ -191,7 +206,6 @@ fn data_name(field: &str) -> String {
         "tc" => "Tc segments".into(),
         "devices" => "outlet devices".into(),
         "storage" => "storage".into(),
-        "zero_storage" => "zero-storage setting (its defined storage would be used)".into(),
         "section" => "cross-section".into(),
         other => pretty(other),
     }
@@ -276,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_storage_is_reported_only_when_storage_would_be_used() {
+    fn zero_storage_loses_only_its_unused_storage() {
         use crate::project::NodeData;
         use crate::storage::{CustomKind, StorageVolume, VolumeShape};
         fn pond(p: &mut Project) -> &mut crate::project::Pond {
@@ -295,7 +309,10 @@ mod tests {
             values: vec![100.0, 400.0],
         };
         pond(&mut p).storage.volumes.push(StorageVolume::new("Sump", 10.0, shape));
-        let l = losses(&p);
-        assert!(l.iter().any(|x| x == "Pond zero-storage setting (its defined storage would be used) (1P)"), "{l:?}");
+        // The setting is kept (written as a pond with no storage); the unused storage is not.
+        assert_eq!(losses(&p), vec!["Unused storage of zero-storage ponds (1P)".to_string()]);
+        // A detention pond keeps its storage.
+        pond(&mut p).zero_storage = false;
+        assert_eq!(losses(&p), Vec::<String>::new());
     }
 }
