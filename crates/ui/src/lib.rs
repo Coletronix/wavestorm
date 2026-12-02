@@ -353,6 +353,11 @@ impl WaveStormApp {
         &self.status
     }
 
+    /// Where the diagram was drawn last frame (screen coordinates), for tests.
+    pub fn canvas_rect(&self) -> Rect {
+        self.canvas_rect
+    }
+
     pub fn doc(&mut self) -> &mut Doc {
         if self.docs.is_empty() {
             self.docs.push(Doc::new(Project::default(), None));

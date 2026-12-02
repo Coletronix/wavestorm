@@ -166,6 +166,21 @@ pub enum CanvasAction {
 
 /// Moves node `n` by (`dx`, `dy`) diagram units, with its drawings: a subcatchment's outline,
 /// Tc flow path and drawn sub-areas travel with its symbol.
+/// The pointer position that drags follow this frame. When the primary button went up this
+/// frame it is where it was released: the pointer may have moved on within the same frame
+/// (events arrive together after a slow frame, such as one that recalculated a large project),
+/// and that movement must not nudge what was dropped (user report: a dropped node "settled" a
+/// little, seconds later).
+fn drag_pointer(ui: &Ui) -> Option<Pos2> {
+    ui.input(|i| {
+        let released = i.events.iter().find_map(|e| match e {
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(*pos),
+            _ => None,
+        });
+        released.or(i.pointer.interact_pos())
+    })
+}
+
 pub fn move_node(n: &mut wavestorm_core::project::Node, dx: f64, dy: f64) {
     n.pos[0] += dx;
     n.pos[1] += dy;
@@ -788,7 +803,7 @@ fn place_underlay(
         painter.rect_filled(h, 2.0, t.canvas);
         painter.rect_stroke(h, 2.0, Stroke::new(1.5, t.hint), egui::StrokeKind::Inside);
     }
-    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let pointer = drag_pointer(ui);
     let corner_at = |p: Pos2| screen.iter().position(|c| (*c - p).length() < 9.0);
     if it.drag.is_none()
         && let Some(hp) = ui.input(|i| i.pointer.hover_pos())
@@ -1702,7 +1717,7 @@ fn select_tool(
     actions: &mut Vec<CanvasAction>,
 ) {
     let d = doc.project.diagram.symbol_size as f32;
-    let (pointer, mods) = ui.input(|i| (i.pointer.interact_pos(), i.modifiers));
+    let (pointer, mods) = (drag_pointer(ui), ui.input(|i| i.modifiers));
     let world = pointer.map(|p| to_world(&doc.view, canvas, p));
 
     // Drag start.
