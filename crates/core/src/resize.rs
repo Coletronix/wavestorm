@@ -157,29 +157,84 @@ fn size_text(project: &Project, d: f64) -> String {
     if u.metric() { format!("{:.0} cm", u.small_len(d)) } else { format!("{:.0}\"", u.small_len(d)) }
 }
 
+/// Where an automatic sizing has got to, for a progress display.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Progress {
+    /// Trial calculations done.
+    pub done: usize,
+    /// Trial calculations needed at most (bisection may need fewer).
+    pub total: usize,
+    /// The node being sized, e.g. "2R".
+    pub node: String,
+    /// The diameter being tried (ft).
+    pub trying: f64,
+}
+
+/// The nodes with a marked pipe or culvert, in flow order (empty when nothing is marked or the
+/// network has a loop).
+fn targets(project: &Project) -> Vec<NodeId> {
+    let Ok(order) = calc::topological_order(project) else { return Vec::new() };
+    order.into_iter().filter(|id| current_size(project, *id).is_some()).collect()
+}
+
+/// Whether anything is marked for automatic sizing (so a calculation will resize first).
+pub fn has_targets(project: &Project) -> bool {
+    !targets(project).is_empty()
+}
+
+/// Trial calculations a bisection over `n` candidate sizes needs at most.
+fn trials_for(n: usize) -> usize {
+    (usize::BITS - n.leading_zeros()) as usize
+}
+
 /// Resizes the project's marked pipes and culverts for its current event and returns the
 /// messages (59) describing what changed. Does nothing when no item is marked.
 pub fn resize(project: &mut Project) -> Vec<Message> {
+    resize_with(project, &mut |_| true).unwrap_or_default()
+}
+
+/// [`resize`], calling `report` before each trial calculation (each is a full calculation of
+/// the current event). When `report` returns false the sizing stops and gives `None`; the
+/// project may then hold some new sizes, so callers that cancel work on a copy.
+pub fn resize_with(project: &mut Project, report: &mut dyn FnMut(&Progress) -> bool) -> Option<Vec<Message>> {
     let mut msgs = Vec::new();
-    let Ok(order) = calc::topological_order(project) else { return msgs };
-    let targets: Vec<NodeId> = order.iter().copied().filter(|id| current_size(project, *id).is_some()).collect();
+    let targets = targets(project);
     if targets.is_empty() {
-        return msgs;
+        return Some(msgs);
     }
-    let Some(event) = project.settings.event().cloned() else { return msgs };
+    let Some(event) = project.settings.event().cloned() else { return Some(msgs) };
     let mut sizes: Vec<f64> =
         project.settings.resize.sizes.iter().copied().filter(|d| d.is_finite() && *d > 0.0).collect();
     sizes.sort_by(f64::total_cmp);
     sizes.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let candidates_for = |project: &Project, d0: f64| -> Vec<f64> {
+        sizes.iter().copied().filter(|d| project.settings.resize.allow_smaller || *d >= d0 - 1e-9).collect()
+    };
+    // Upper bound from the sizes entered now (earlier resizes cannot add candidates later).
+    let total: usize = targets
+        .iter()
+        .filter_map(|id| current_size(project, *id))
+        .map(|d0| trials_for(candidates_for(project, d0).len()))
+        .sum();
+    let mut done = 0;
     for id in targets {
         let Some(d0) = current_size(project, id) else { continue };
-        let candidates: Vec<f64> =
-            sizes.iter().copied().filter(|d| project.settings.resize.allow_smaller || *d >= d0 - 1e-9).collect();
+        let candidates = candidates_for(project, d0);
         let Some(&largest) = candidates.last() else { continue };
+        let label = project.node(id).map(|n| n.label()).unwrap_or_default();
         let mut trial = project.clone();
+        let mut stopped = false;
         let mut passes = |d: f64| {
+            if stopped {
+                return false;
+            }
+            if !report(&Progress { done, total: total.max(done + 1), node: label.clone(), trying: d }) {
+                stopped = true;
+                return false;
+            }
             set_size(&mut trial, id, d);
             let r = calc::calculate_event(&trial, &event);
+            done += 1;
             meets(&trial, id, &r)
         };
         // Smallest passing candidate by bisection: candidates[lo..] pass, [..lo] fail.
@@ -188,7 +243,9 @@ pub fn resize(project: &mut Project) -> Vec<Message> {
             let mid = (lo + hi) / 2;
             if candidates.get(mid).is_some_and(|d| passes(*d)) { hi = mid } else { lo = mid + 1 }
         }
-        let label = project.node(id).map(|n| n.label()).unwrap_or_default();
+        if stopped {
+            return None;
+        }
         let what = if matches!(project.node(id).map(|n| &n.data), Some(NodeData::Reach(_))) {
             "Pipe reach"
         } else {
@@ -215,16 +272,21 @@ pub fn resize(project: &mut Project) -> Vec<Message> {
             ));
         }
     }
-    msgs
+    Some(msgs)
 }
 
 /// Resizes the project (see [`resize`]) and calculates it, with the resize messages included.
 pub fn calculate(project: &mut Project) -> Results {
-    let msgs = resize(project);
+    calculate_with(project, &mut |_| true).unwrap_or_default()
+}
+
+/// [`calculate`] with progress and cancelling as in [`resize_with`]; `None` when stopped.
+pub fn calculate_with(project: &mut Project, report: &mut dyn FnMut(&Progress) -> bool) -> Option<Results> {
+    let msgs = resize_with(project, report)?;
     let mut r = calc::calculate(project);
     let at = r.messages.iter().position(|m| m.code == 31).unwrap_or(r.messages.len());
     r.messages.splice(at..at, msgs);
-    r
+    Some(r)
 }
 
 #[cfg(test)]
@@ -298,6 +360,50 @@ mod tests {
         assert!(!meets(&q, id, &crate::calc::calculate(&q)));
         // Sizing again is stable and silent.
         assert!(resize(&mut p).is_empty());
+    }
+
+    #[test]
+    fn sizing_reports_progress_and_can_be_stopped() {
+        let plain = {
+            let mut p = pipe_project();
+            (resize(&mut p), p)
+        };
+        // With progress: the same sizes and messages, every trial reported, within the total.
+        let mut p = pipe_project();
+        assert!(has_targets(&p));
+        let mut seen: Vec<Progress> = Vec::new();
+        let msgs = resize_with(&mut p, &mut |g| {
+            seen.push(g.clone());
+            true
+        });
+        assert_eq!(msgs, Some(plain.0));
+        assert_eq!(p, plain.1);
+        assert!(!seen.is_empty());
+        let total = seen[0].total;
+        assert_eq!(total, trials_for(STANDARD_INCHES.len()));
+        for (i, g) in seen.iter().enumerate() {
+            assert_eq!(g.done, i);
+            assert!(g.done < g.total && g.total == total, "{g:?}");
+            assert_eq!(g.node, "1R");
+        }
+        // Stopped at the second trial: nothing comes back.
+        let mut p = pipe_project();
+        let mut calls = 0;
+        assert!(
+            calculate_with(&mut p, &mut |_| {
+                calls += 1;
+                calls < 2
+            })
+            .is_none()
+        );
+        assert_eq!(calls, 2);
+        // Nothing marked: nothing to report.
+        let mut p = pipe_project();
+        if let Some(NodeData::Reach(r)) = p.node_mut(find(&p, "1R")).map(|n| &mut n.data) {
+            r.auto_size = false;
+        }
+        assert!(!has_targets(&p));
+        assert!(calculate_with(&mut p, &mut |_| panic!("no trials expected")).is_some());
     }
 
     #[test]

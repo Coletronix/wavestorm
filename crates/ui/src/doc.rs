@@ -88,6 +88,62 @@ impl Drop for EventsJob {
     }
 }
 
+/// Automatic pipe and culvert sizing (Calculation Settings > Resize) on a worker thread: each
+/// size tried is a full calculation, so it can take many seconds. The app shows its progress in
+/// a window that keeps the project from being edited meanwhile, with a Cancel button.
+pub struct SizingJob {
+    /// The project as it was when sizing started: the result is used only if it still is.
+    input: Project,
+    progress: Arc<Mutex<Option<resize::Progress>>>,
+    result: Arc<Mutex<Option<(Project, Results)>>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl SizingJob {
+    /// Starts sizing a copy of `project`; `None` when no thread can be had.
+    fn start(project: &Project) -> Option<SizingJob> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        let job = SizingJob {
+            input: project.clone(),
+            progress: Arc::new(Mutex::new(None)),
+            result: Arc::new(Mutex::new(None)),
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let (mut p, progress, result, cancel) =
+            (project.clone(), job.progress.clone(), job.result.clone(), job.cancel.clone());
+        std::thread::Builder::new()
+            .name("sizing".into())
+            .spawn(move || {
+                let r = resize::calculate_with(&mut p, &mut |g| {
+                    *progress.lock().unwrap_or_else(PoisonError::into_inner) = Some(g.clone());
+                    !cancel.load(Ordering::Relaxed)
+                });
+                if let Some(r) = r {
+                    *result.lock().unwrap_or_else(PoisonError::into_inner) = Some((p, r));
+                }
+            })
+            .ok()?;
+        Some(job)
+    }
+
+    /// The latest progress report (none before the first trial).
+    pub fn progress(&self) -> Option<resize::Progress> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn take(&self) -> Option<(Project, Results)> {
+        self.result.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+impl Drop for SizingJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// Whether a calculation resized anything (message 59).
 fn resized(r: &Results) -> bool {
     r.messages.iter().any(|m| m.code == 59)
@@ -125,6 +181,8 @@ pub struct Doc {
     pub all_results: Option<Vec<Results>>,
     /// The calculation of `all_results`, while it runs.
     pub events_job: Option<EventsJob>,
+    /// Automatic sizing in progress; `results` are from before it until it finishes.
+    pub sizing: Option<SizingJob>,
     pub view: View,
     pub selection: Vec<NodeId>,
     pub windows: Vec<Window>,
@@ -154,8 +212,16 @@ pub struct Doc {
 
 impl Doc {
     pub fn new(mut project: Project, path: Option<String>) -> Doc {
-        let results = resize::calculate(&mut project);
+        // Sizing in the background: nothing to show (or announce) until it is done.
+        let sizing = if BACKGROUND.load(Ordering::Relaxed) && resize::has_targets(&project) {
+            SizingJob::start(&project)
+        } else {
+            None
+        };
+        let results = if sizing.is_some() { Results::default() } else { resize::calculate(&mut project) };
+        let calc_serial = if sizing.is_some() { 0 } else { 1 };
         Doc {
+            sizing,
             project,
             path,
             dirty: resized(&results),
@@ -173,7 +239,7 @@ impl Doc {
             soil_layer: None,
             soil_snap: true,
             fit_pending: true,
-            calc_serial: 1,
+            calc_serial,
             announced: 0,
             seen_messages: Vec::new(),
             hcp: false,
@@ -229,12 +295,65 @@ impl Doc {
     /// Recalculates the current event, first resizing the pipes and culverts marked for
     /// automatic sizing (the new sizes are written into the project).
     pub fn recalc(&mut self) {
+        // Results for the old project are of no use (dropping a job stops its worker).
+        self.all_results = None;
+        self.events_job = None;
+        self.sizing = None;
+        if BACKGROUND.load(Ordering::Relaxed) && resize::has_targets(&self.project) {
+            self.sizing = SizingJob::start(&self.project);
+            if self.sizing.is_some() {
+                return;
+            }
+        }
         self.results = resize::calculate(&mut self.project);
         if resized(&self.results) {
             self.dirty = true;
         }
+        self.calc_serial += 1;
+    }
+
+    /// Takes the results of a finished sizing: the new sizes go into the project, as a
+    /// calculation without sizing in the background would have put them. If the project changed
+    /// meanwhile, sizing starts again for the project as it is now.
+    pub fn poll_sizing(&mut self) {
+        let Some(job) = &self.sizing else { return };
+        let Some((sized, results)) = job.take() else { return };
+        if self.project != job.input {
+            self.recalc();
+            return;
+        }
+        self.sizing = None;
+        self.project = sized;
+        if resized(&results) {
+            self.dirty = true;
+        }
+        self.results = results;
         self.all_results = None;
-        // Results for the old project are of no use (dropping the job stops its worker).
+        self.events_job = None;
+        self.calc_serial += 1;
+    }
+
+    /// Stops a sizing in progress: marked items keep their sizes, the project is calculated
+    /// with them, and a warning says they were not checked.
+    pub fn cancel_sizing(&mut self) {
+        if self.sizing.take().is_none() {
+            return;
+        }
+        let mut r = calc::calculate(&self.project);
+        let at = r.messages.iter().position(|m| m.code == 31).unwrap_or(r.messages.len());
+        r.messages.insert(
+            at,
+            calc::Message {
+                code: 59,
+                severity: calc::Severity::Warning,
+                node: None,
+                text: "Automatic sizing was cancelled: pipes and culverts marked for sizing keep their sizes, which \
+                       were not checked"
+                    .into(),
+            },
+        );
+        self.results = r;
+        self.all_results = None;
         self.events_job = None;
         self.calc_serial += 1;
     }
@@ -245,6 +364,10 @@ impl Doc {
     pub fn progress_all_results(&mut self) -> Option<(usize, usize)> {
         if self.all_results.is_some() {
             return None;
+        }
+        // Sizing may still change the project: the events wait for it.
+        if self.sizing.is_some() {
+            return Some((0, self.project.settings.events.len()));
         }
         if !BACKGROUND.load(Ordering::Relaxed) {
             self.all_results = Some(calc::calculate_all(&self.project));

@@ -230,6 +230,69 @@ impl WaveStormApp {
         }
     }
 
+    /// Automatic sizing: takes finished results, and while the active project is being sized
+    /// shows its progress in a window that keeps the project from being edited, with Cancel.
+    fn sizing_window(&mut self, ctx: &egui::Context) {
+        for d in &mut self.docs {
+            d.poll_sizing();
+        }
+        let Some(doc) = self.docs.get_mut(self.active) else { return };
+        let Some(job) = &doc.sizing else { return };
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        let progress = job.progress();
+        let metric = doc.project.units.metric();
+        let size = |d: f64| {
+            let s = doc.project.units.small_len(d);
+            if metric { format!("{s:.0} cm") } else { format!("{s:.0}\"") }
+        };
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::new("sizing")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(egui::RichText::new("Sizing Pipes and Culverts").strong());
+            ui.add_space(6.0);
+            let (text, frac) = match &progress {
+                Some(g) => (
+                    format!(
+                        "{}: trying {} (calculation {} of at most {})",
+                        g.node,
+                        size(g.trying),
+                        g.done + 1,
+                        g.total
+                    ),
+                    g.done as f32 / g.total.max(1) as f32,
+                ),
+                None => ("Starting...".to_string(), 0.0),
+            };
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(text);
+            });
+            ui.add_space(4.0);
+            ui.add(egui::ProgressBar::new(frac).desired_width(380.0));
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(
+                    "Each size tried is a full calculation of the current event. The project can't be edited until \
+                     sizing is done.",
+                )
+                .small(),
+            );
+            ui.add_space(6.0);
+            ui.vertical_centered(|ui| {
+                if widgets::button(ui, "Cancel", 80.0)
+                    .on_hover_text("Stop sizing; marked pipes and culverts keep their current sizes")
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        });
+        if cancel {
+            doc.cancel_sizing();
+            self.status = "Automatic sizing cancelled: marked pipes and culverts keep their sizes".into();
+        }
+    }
+
     /// Writes new status-line text and error messages to the app log (Report an Issue).
     fn log_changes(&mut self, ctx: &egui::Context) {
         applog::set_time(ctx.input(|i| i.time));
@@ -1285,6 +1348,10 @@ impl WaveStormApp {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        // While sizing runs the project is not to be changed (the sizing window says so).
+        if self.docs.get(self.active).is_some_and(|d| d.sizing.is_some()) {
             return;
         }
         let (cmd, shift) = ctx.input(|i| (i.modifiers.command, i.modifiers.shift));
@@ -3116,6 +3183,7 @@ impl WaveStormApp {
             None => Vec::new(),
         };
         self.window_actions(wactions, &ctx);
+        self.sizing_window(&ctx);
         self.announce_calculation();
         if let Some(topic) = widgets::take_help_request(&ctx) {
             self.open_window(Window::Help(help::HelpState::topic(topic)));

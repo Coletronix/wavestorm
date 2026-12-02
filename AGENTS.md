@@ -561,8 +561,18 @@ Keep this section updated at the end of every session.
   and shows a spinner and progress bar meanwhile. `doc::set_background` is on only in
   `WaveStormApp::new()`; automated runs calculate at once (`tests/events_progress.rs` turns it
   on in its own binary). Still synchronous: the single-event recalculation after every edit,
-  on open and on event change (~0.7 s on that project), and auto-sizing, which runs a full
-  calculation per size tried. Measured fast: PDF report 0.03 s, pond Sizing tab 7 ms/frame.
+  on open and on event change (~0.7 s on that project). Measured fast: PDF report 0.03 s,
+  pond Sizing tab 7 ms/frame.
+- Auto-sizing in the background (2026-12-02, user request): `resize::resize_with` /
+  `calculate_with` report `resize::Progress` (node, diameter tried, trial k of at most N =
+  Σ bit-length of each item's candidate count) before each trial and stop when told.
+  `doc::SizingJob` runs it on a thread on a copy of the project whenever `Doc::recalc` (or
+  `Doc::new`) finds marked items with background on; `results` stay as they were until it
+  finishes. `Doc::poll_sizing` (every frame, all docs) takes the result only if the project is
+  unchanged, else sizes again. `WaveStormApp::sizing_window` is an `egui::Modal` with progress
+  and Cancel (`Doc::cancel_sizing`: sizes kept, plain calculation, warning 59 "Automatic sizing
+  was cancelled..."); keyboard shortcuts are off meanwhile. The browser build sizes on the spot
+  as before. `tests/sizing_progress.rs`.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.
