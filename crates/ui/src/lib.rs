@@ -9,6 +9,7 @@
     clippy::unreachable
 )]
 
+pub mod applog;
 pub mod chart;
 pub mod clip;
 pub mod diagram;
@@ -18,6 +19,7 @@ pub mod frame;
 pub mod glass;
 pub mod help;
 pub mod icons;
+pub mod issue;
 pub mod library;
 pub mod logo;
 pub mod net;
@@ -89,6 +91,13 @@ pub struct WaveStormApp {
     update_checked: bool,
     /// A newer release to offer in the update popup.
     pub update: Option<update::Release>,
+    /// Help > Check for Updates, while checking or when the answer is not a newer release.
+    pub update_check: Option<update::Check>,
+    /// The Help > Report an Issue window, while open.
+    pub report_issue: Option<issue::ReportIssue>,
+    /// The status line and error last written to the app log.
+    logged_status: String,
+    logged_error: Option<String>,
 }
 
 impl Default for WaveStormApp {
@@ -105,6 +114,8 @@ impl WaveStormApp {
     }
 
     pub fn new() -> Self {
+        applog::install();
+        applog::record(&issue::environment("(starting)"));
         Self::with(Platform::default(), Prefs::load(), true)
     }
 
@@ -165,6 +176,71 @@ impl WaveStormApp {
             // Automated runs and the browser version (always the deployed one) never check.
             update_checked: !persist_prefs || cfg!(target_arch = "wasm32"),
             update: None,
+            update_check: None,
+            report_issue: None,
+            logged_status: String::new(),
+            logged_error: None,
+        }
+    }
+
+    /// Help > Check for Updates: asks GitHub now and always answers, even when this is the
+    /// latest version or GitHub cannot be reached.
+    fn check_for_update_now(&mut self, ctx: &egui::Context) {
+        self.update = None;
+        if cfg!(target_arch = "wasm32") {
+            // The browser version is the deployed one.
+            self.update_check = Some(update::Check::Current);
+            return;
+        }
+        self.update_check = Some(update::Check::Checking);
+        self.net.start(ctx, net::Fetch::LatestRelease);
+    }
+
+    /// The Help > Check for Updates result and the Report an Issue window, when shown.
+    fn help_windows(&mut self, ctx: &egui::Context) {
+        if let Some(check) = &self.update_check
+            && !update::check_popup(ctx, check)
+        {
+            self.update_check = None;
+        }
+        if let Some(st) = &self.report_issue {
+            match issue::show(ctx, st) {
+                issue::Choice::None => {}
+                issue::Choice::Close => self.report_issue = None,
+                issue::Choice::Opened => {
+                    self.status = "Opened GitHub's new-issue form in your web browser".into();
+                }
+                issue::Choice::Copied => self.status = "The app log was copied to the clipboard".into(),
+            }
+        }
+    }
+
+    /// The Help menu's first items (also on the start page).
+    fn help_top_items(&mut self, ui: &mut Ui) {
+        if ui
+            .button("Report an Issue...")
+            .on_hover_text("Open a new GitHub issue with your version and the app log filled in")
+            .clicked()
+        {
+            self.report_issue = Some(issue::ReportIssue::new(self.theme.label()));
+        }
+        if ui.button("Check for Updates...").on_hover_text("Ask GitHub whether a newer version is out").clicked() {
+            self.check_for_update_now(ui.ctx());
+        }
+    }
+
+    /// Writes new status-line text and error messages to the app log (Report an Issue).
+    fn log_changes(&mut self, ctx: &egui::Context) {
+        applog::set_time(ctx.input(|i| i.time));
+        if self.status != self.logged_status {
+            self.logged_status = self.status.clone();
+            applog::record(&self.status);
+        }
+        if self.error != self.logged_error {
+            self.logged_error = self.error.clone();
+            if let Some(e) = &self.error {
+                applog::record(&format!("Message box: {e}"));
+            }
         }
     }
 
@@ -238,7 +314,16 @@ impl WaveStormApp {
             // The update check answers whether or not a project is open; a failure (offline,
             // rate limited) is not worth mentioning.
             if reply.fetch == net::Fetch::LatestRelease {
-                if let Ok(body) = &reply.result {
+                // Asked from the Help menu: always answered.
+                if self.update_check == Some(update::Check::Checking) {
+                    match update::check_reply(&reply.result, env!("CARGO_PKG_VERSION")) {
+                        Ok(release) => {
+                            self.update = Some(release);
+                            self.update_check = None;
+                        }
+                        Err(check) => self.update_check = Some(check),
+                    }
+                } else if let Ok(body) = &reply.result {
                     self.update = update::newer_release(&String::from_utf8_lossy(body), env!("CARGO_PKG_VERSION"));
                 }
                 continue;
@@ -567,6 +652,7 @@ impl WaveStormApp {
         }
         self.status =
             format!("{} ({} import note{})", self.status, notes.len(), if notes.len() == 1 { "" } else { "s" });
+        applog::record(&format!("Import Report for {file}:\n- {}", notes.join("\n- ")));
         let doc = self.doc();
         doc.windows.retain(|w| !matches!(w, Window::ImportReport(_)));
         doc.windows.push(Window::ImportReport(dialogs::misc::ImportReportState {
@@ -1606,6 +1692,8 @@ impl WaveStormApp {
                 }
             });
             ui.menu_button("Help", |ui| {
+                self.help_top_items(ui);
+                ui.separator();
                 if ui.button("Contents").clicked() {
                     self.open_window(Window::Help(help::HelpState::topic("start")));
                 }
@@ -3011,7 +3099,9 @@ impl WaveStormApp {
         if self.docs.is_empty() {
             self.start_page(ui, &ctx, &t);
             self.update_popup(&ctx);
+            self.help_windows(&ctx);
             self.error_dialog(&ctx);
+            self.log_changes(&ctx);
             self.set_title(&ctx, "WAVEStorm".into());
             return;
         }
@@ -3030,8 +3120,10 @@ impl WaveStormApp {
             self.open_window(Window::Help(help::HelpState::topic(topic)));
         }
         self.update_popup(&ctx);
+        self.help_windows(&ctx);
         self.save_prompt_dialog(&ctx);
         self.error_dialog(&ctx);
+        self.log_changes(&ctx);
         if let Some(text) = self.clip_out.take() {
             ctx.copy_text(text);
         }
@@ -3093,6 +3185,7 @@ impl WaveStormApp {
                     }
                 });
                 ui.menu_button("View", |ui| self.theme_menu(ui));
+                ui.menu_button("Help", |ui| self.help_top_items(ui));
             });
         });
         let status = if t.glass {
@@ -3373,7 +3466,7 @@ impl eframe::App for WaveStormApp {
 /// `table`, `inflows` (tabular hydrograph with inflow columns), `general`,
 /// `profile:<labels,…>`, `import-tr20:<path>` and `lookup:<NOAA csv path>` (desktop); drawing
 /// tools: `trace`, `outline:1S`, `subarea:1S`, `tc-path:1S`, `place-background`, `close`;
-/// `update:<version>` shows the update popup.
+/// `update:<version>` shows the update popup; `report-issue` opens Help > Report an Issue.
 pub fn script(app: &mut WaveStormApp, cmd: &str) {
     let (verb, arg) = cmd.split_once(':').unwrap_or((cmd, ""));
     let find = |app: &mut WaveStormApp, label: &str| app.doc().project.by_label(label).map(|n| n.id);
@@ -3606,6 +3699,7 @@ pub fn script(app: &mut WaveStormApp, cmd: &str) {
         }
         "help" => app.open_window(Window::Help(help::HelpState::topic(if arg.is_empty() { "start" } else { arg }))),
         "about" => app.open_window(Window::About),
+        "report-issue" => app.report_issue = Some(issue::ReportIssue::new(app.theme.label())),
         // `update:0.11.0`: the popup as if GitHub had named that release.
         "update" => {
             let tag = if arg.is_empty() { "99.0.0" } else { arg };

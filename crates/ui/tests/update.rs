@@ -46,3 +46,56 @@ fn dont_check_again_turns_the_check_off() {
     assert!(h.state().update.is_none());
     assert!(!h.state().prefs.check_updates);
 }
+
+#[test]
+fn check_for_updates_from_the_help_menu_always_answers() {
+    let mut h = harness();
+    h.get_by_label("Help").click();
+    h.run();
+    h.get_by_label("Check for Updates...").click();
+    h.run();
+    // Automated runs are offline, so the check fails, and says so.
+    assert!(matches!(h.state().update_check, Some(wavestorm_ui::update::Check::Failed(_))));
+    h.get_by_label("WAVEStorm could not check for a newer version.");
+    h.get_by_label("See the releases page on GitHub");
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().update_check.is_none());
+
+    // The latest version says so; a newer one gets the usual popup.
+    for (tag, newer) in [(env!("CARGO_PKG_VERSION"), false), ("99.0.0", true)] {
+        h.state_mut().update_check = Some(wavestorm_ui::update::Check::Checking);
+        let body = format!(r#"{{"tag_name":"v{tag}"}}"#);
+        h.state_mut().net.push(wavestorm_ui::net::Reply {
+            fetch: wavestorm_ui::net::Fetch::LatestRelease,
+            result: Ok(body.into_bytes()),
+        });
+        h.run();
+        if newer {
+            assert!(h.state().update_check.is_none());
+            h.get_by_label_contains("WAVEStorm 99.0.0 is available");
+        } else {
+            assert_eq!(h.state().update_check, Some(wavestorm_ui::update::Check::Current));
+            h.get_by_label_contains("is the latest version");
+            h.get_by_label("Close").click();
+            h.run();
+        }
+    }
+}
+
+#[test]
+fn report_an_issue_shows_the_log_and_copies_it() {
+    let mut h = harness();
+    h.get_by_label("Help").click();
+    h.run();
+    h.get_by_label("Report an Issue...").click();
+    h.run();
+    assert!(h.state().report_issue.is_some());
+    h.get_by_label("Open Issue on GitHub");
+    h.get_by_label_contains(&format!("WAVEStorm {}", env!("CARGO_PKG_VERSION")));
+    h.get_by_label("Copy Log").click();
+    h.run();
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().report_issue.is_none());
+}

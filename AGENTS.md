@@ -539,6 +539,16 @@ Keep this section updated at the end of every session.
   area (raised above the glass dock), with "Don't Check Again" and Close. `frame::Win::anchor`
   now honours its alignment and offset (it used to always centre). Script `update:<version>`
   fakes the reply; `tests/update.rs`.
+- Help menu top items (issue #9, 2026-12-02; also on the start page's Help menu):
+  "Report an Issue..." (`issue.rs`, app-level window `WaveStormApp::report_issue`, script
+  `report-issue`) shows the version/platform line and the app log, "Copy Log" copies it, and
+  "Open Issue on GitHub" opens `issues/new?body=` prefilled (questions, environment, the
+  newest log lines that keep the URL ≤ 7000 chars; nothing is sent by the app). The app log
+  (`applog.rs`) is an in-memory ring of 300 lines: status-line changes and error dialogs
+  (`log_changes`, each frame), Import Report notes, and `log` crate records (`applog::install`,
+  desktop; the web build keeps its console logger). "Check for Updates..." asks GitHub now and
+  always answers (`update::Check`: checking / latest / failed with a releases-page link); a
+  newer release gets the usual popup. The browser version answers "latest" without asking.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.
