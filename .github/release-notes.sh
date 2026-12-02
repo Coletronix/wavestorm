@@ -10,11 +10,30 @@ tag="$1"
 repo="${2:-${GITHUB_REPOSITORY:-Coletronix/wavestorm}}"
 version="${tag#v}"
 url="https://github.com/$repo"
-prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null || true)"
+# The previous release is the latest earlier tag that was published: a tag whose release never
+# went out (v0.11.0: no macOS runner) is skipped, so its changes are listed here. Without the
+# GitHub CLI and a token, the latest earlier tag.
+prev=""
+if command -v gh >/dev/null 2>&1 && [ -n "${GH_TOKEN:-}" ]; then
+  for t in $(git tag -l 'v[0-9]*' --merged "$tag^" --sort=-v:refname); do
+    if gh release view "$t" -R "$repo" >/dev/null 2>&1; then
+      prev="$t"
+      break
+    fi
+  done
+fi
+if [ -z "$prev" ]; then
+  prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null || true)"
+fi
+# Whether the macOS disk image was built (the workflow says; by hand, assume it was).
+macos="${MACOS_BUILT:-true}"
 
 highlights="$(git tag -l --format='%(contents:body)' "$tag" | sed -e '/-----BEGIN PGP SIGNATURE-----/,$d')"
 if [ -n "${highlights//[[:space:]]/}" ]; then
   printf '%s\n\n' "$highlights"
+fi
+if [ "$macos" != true ]; then
+  printf '%s\n\n' "> **This release does not contain a macOS build.** GitHub had no macOS runners available when it was built. macOS users can keep using the previous release or the web version."
 fi
 
 if [ -n "$prev" ]; then
@@ -41,7 +60,11 @@ cat <<EOF
 | Debian / Ubuntu | \`wavestorm_$version-1_amd64.deb\`: \`sudo apt install ./wavestorm_$version-1_amd64.deb\` |
 | Linux x86_64 | \`wavestorm-$version-x86_64-linux.tar.gz\` (binary, desktop entry, icon) or the bare \`wavestorm-$version-x86_64-linux\` binary |
 | Windows x86_64 | \`wavestorm-$version-x86_64-windows.zip\` |
-| macOS (Apple silicon and Intel) | \`WAVEStorm-$version-macos-universal.dmg\` |
+EOF
+if [ "$macos" = true ]; then
+  echo "| macOS (Apple silicon and Intel) | \`WAVEStorm-$version-macos-universal.dmg\` |"
+fi
+cat <<EOF
 
 The Windows and macOS builds are not code-signed. On Windows choose *More info > Run anyway*;
 on macOS right-click the app and choose *Open* the first time. Verify downloads with

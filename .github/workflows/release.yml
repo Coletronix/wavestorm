@@ -34,9 +34,14 @@ jobs:
             exit 1
           fi
 
+  # Tested on Linux and Windows only: macOS runners can be unavailable for hours (2026-12-02),
+  # and a release must not wait on them. The macOS package below builds when a runner is free
+  # and is attached if it finishes in time; the notes say so when it does not.
   ci:
     name: CI
     uses: ./.github/workflows/ci.yml
+    with:
+      macos: false
 
   notices:
     name: Third-party notices
@@ -136,6 +141,8 @@ jobs:
     name: macOS package
     needs: [version, ci, notices]
     runs-on: macos-latest
+    # Optional: the release publishes without it (GitHub cancels a job no runner picks up).
+    continue-on-error: true
     env:
       VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -195,7 +202,10 @@ jobs:
 
   publish:
     name: Publish release
-    if: github.ref_type == 'tag'
+    # Waits for the macOS job but publishes whatever it did: Linux and Windows must succeed.
+    if: >-
+      !cancelled() && github.ref_type == 'tag'
+      && needs.linux.result == 'success' && needs.windows.result == 'success'
     needs: [version, notices, linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -212,6 +222,9 @@ jobs:
           path: out
           merge-multiple: true
       - name: Checksums and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_BUILT: ${{ needs.macos.result == 'success' }}
         run: |
           (cd out && sha256sum * > SHA256SUMS.txt)
           .github/release-notes.sh "$GITHUB_REF_NAME" > notes.md
