@@ -7,6 +7,15 @@ use wavestorm_ui::{WaveStormApp, script};
 
 type H = egui_kittest::Harness<'static, WaveStormApp>;
 
+/// Opens the Help menu (the toolbar's Help button has the same name; the menu is leftmost).
+fn open_help_menu(h: &mut H) {
+    let menu = h.get_all_by_label("Help").min_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x));
+    if let Some(m) = menu {
+        m.click();
+    }
+    h.run();
+}
+
 fn harness() -> H {
     egui_kittest::Harness::builder()
         .with_size(vec2(1280.0, 800.0))
@@ -50,8 +59,7 @@ fn dont_check_again_turns_the_check_off() {
 #[test]
 fn check_for_updates_from_the_help_menu_always_answers() {
     let mut h = harness();
-    h.get_by_label("Help").click();
-    h.run();
+    open_help_menu(&mut h);
     h.get_by_label("Check for Updates...").click();
     h.run();
     // Automated runs are offline, so the check fails, and says so.
@@ -86,8 +94,7 @@ fn check_for_updates_from_the_help_menu_always_answers() {
 #[test]
 fn report_an_issue_shows_the_log_and_copies_it() {
     let mut h = harness();
-    h.get_by_label("Help").click();
-    h.run();
+    open_help_menu(&mut h);
     h.get_by_label("Report an Issue...").click();
     h.run();
     assert!(h.state().report_issue.is_some());

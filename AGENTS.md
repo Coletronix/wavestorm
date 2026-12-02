@@ -573,6 +573,16 @@ Keep this section updated at the end of every session.
   and Cancel (`Doc::cancel_sizing`: sizes kept, plain calculation, warning 59 "Automatic sizing
   was cancelled..."); keyboard shortcuts are off meanwhile. The browser build sizes on the spot
   as before. `tests/sizing_progress.rs`.
+- Small windows (2026-12-02, user report: some sizes overlapped the header or hid controls).
+  Side columns (classic palette and settings bar, glass rails) scroll vertically through
+  `column_scroll` (drag-to-scroll off, so palette drags still create nodes). The glass header
+  lays out its right cluster first and gives way in order: "Event" caption, logo, event box
+  width, the Help button; project tabs show only when all fit, else a "Projects" menu. The
+  glass dock wraps its button groups onto more rows (`dock_row`). Tool buttons now carry
+  their tip as an accessibility label (`widgets::tool_button_enabled`), so the toolbar Help
+  button and the Help menu share the name "Help" in tests. `tests/window_sizes.rs` checks both
+  layouts at seven sizes down to the 640×420 minimum: no top-bar widgets overlap or leave the
+  window, and no button runs off the side.
 - Arrow grabbing: `diagram::handle_at` hit-tests the whole arrowhead from the press origin
   (egui reports drag starts after the pointer has moved), nearest wins; hovering a handle shows
   a grab cursor. `tests/monkey.rs::arrowheads_are_easy_to_grab` covers both layouts.

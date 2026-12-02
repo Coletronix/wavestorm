@@ -144,6 +144,8 @@ pub fn tool_button_enabled(
     let t = Tokens::get(ui.ctx());
     let size = if t.glass { 30.0 } else { 24.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), if enabled { Sense::click() } else { Sense::hover() });
+    // Named by its tip, for screen readers and tests.
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tip));
     let pressed = enabled && (selected || resp.is_pointer_button_down_on());
     let hot = enabled && resp.hovered();
     if ui.is_rect_visible(rect) && t.glass {

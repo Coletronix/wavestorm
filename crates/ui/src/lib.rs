@@ -2889,12 +2889,12 @@ impl WaveStormApp {
             .exact_size(64.0)
             .resizable(false)
             .frame(egui::Frame::NONE.fill(t.face).inner_margin(egui::Margin::symmetric(4, 6)))
-            .show(ui, |ui| self.palette(ui));
+            .show(ui, |ui| column_scroll(ui, "palette", |ui| self.palette(ui)));
         egui::Panel::right("settings-bar")
             .exact_size(34.0)
             .resizable(false)
             .frame(egui::Frame::NONE.fill(t.face).inner_margin(egui::Margin::symmetric(4, 6)))
-            .show(ui, |ui| self.right_toolbar(ui));
+            .show(ui, |ui| column_scroll(ui, "settings-bar", |ui| self.right_toolbar(ui)));
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(t.face).inner_margin(egui::Margin::same(2)))
             .show(ui, |ui| {
@@ -2942,7 +2942,7 @@ impl WaveStormApp {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(0.0, 10.0))));
             child.vertical_centered(|ui| ui.label(egui::RichText::new("NODES").size(10.0).color(t.text_dim)));
             child.add_space(2.0);
-            self.palette(&mut child);
+            column_scroll(&mut child, "glass-palette", |ui| self.palette(ui));
         });
         egui::Panel::right("glass-settings").exact_size(58.0).resizable(false).frame(island(4, 8, 4, 4)).show(
             ui,
@@ -2955,15 +2955,19 @@ impl WaveStormApp {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
                 child.spacing_mut().item_spacing.y = 4.0;
-                for c in [Cmd::Units, Cmd::LandUse, Cmd::Calculation, Cmd::Diagram, Cmd::General, Cmd::Idf] {
-                    self.cmd_button(&mut child, c);
-                }
-                let y = child.cursor().min.y + 6.0;
-                glass::groove(child.painter(), pos2(rect.min.x + 10.0, y), pos2(rect.max.x - 10.0, y));
-                child.add_space(12.0);
-                for c in [Cmd::Notes, Cmd::Messages, Cmd::Print] {
-                    self.cmd_button(&mut child, c);
-                }
+                column_scroll(&mut child, "glass-settings", |ui| {
+                    ui.vertical_centered(|ui| {
+                        for c in [Cmd::Units, Cmd::LandUse, Cmd::Calculation, Cmd::Diagram, Cmd::General, Cmd::Idf] {
+                            self.cmd_button(ui, c);
+                        }
+                        let y = ui.cursor().min.y + 6.0;
+                        glass::groove(ui.painter(), pos2(rect.min.x + 10.0, y), pos2(rect.max.x - 10.0, y));
+                        ui.add_space(12.0);
+                        for c in [Cmd::Notes, Cmd::Messages, Cmd::Print] {
+                            self.cmd_button(ui, c);
+                        }
+                    });
+                });
             },
         );
         egui::CentralPanel::default()
@@ -2995,11 +2999,7 @@ impl WaveStormApp {
     /// The glass header: logo, menus, project tabs; event, undo/redo and help on the right.
     fn glass_header(&mut self, ui: &mut Ui) {
         let t = Tokens::get(ui.ctx());
-        if let Some(tex) = logo::texture(ui.ctx(), true) {
-            let size = tex.size_vec2();
-            ui.add(egui::Image::new(&tex).fit_to_exact_size(vec2(40.0 * size.x / size.y, 40.0)));
-        }
-        ui.add_space(6.0);
+        let full = ui.max_rect();
         // The menu bar takes all the width it is given, so give it just its buttons' width.
         let font = egui::TextStyle::Button.resolve(ui.style());
         let pad = 4.0 + ui.spacing().item_spacing.x;
@@ -3007,22 +3007,85 @@ impl WaveStormApp {
             .iter()
             .map(|s| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), t.text).size().x) + pad)
             .sum();
-        let (r, _) = ui.allocate_exact_size(vec2(menus_w, 28.0), Sense::hover());
+        let logo = logo::texture(ui.ctx(), true);
+        let logo_w = logo.as_ref().map(|tex| 40.0 * tex.size_vec2().x / tex.size_vec2().y.max(1.0) + 6.0);
+        // What gives way as the window narrows, in order: the "Event" caption, the logo, the
+        // event box's width. The menus and buttons always keep their room; the project tabs
+        // take what is left, scrolling sideways when they need more.
+        let buttons_w = 3.0 * 34.0 + 8.0;
+        let roomy = |extra: f32| full.width() >= menus_w + 14.0 + buttons_w + extra + 160.0;
+        let show_caption = roomy(140.0 + 44.0 + logo_w.unwrap_or(0.0));
+        let show_logo = logo_w.is_some_and(|w| roomy(140.0 + w));
+        // At the narrowest the Help button goes (Help is also a menu) and the event box takes
+        // what is left beside a "Projects" menu (about 90 px).
+        let show_help = full.width() >= menus_w + 14.0 + buttons_w + 8.0 + 104.0 + 90.0;
+        let combo_w = if roomy(140.0) {
+            140.0
+        } else if show_help {
+            104.0
+        } else {
+            (full.width() - menus_w - 14.0 - (buttons_w - 34.0) - 8.0 - 90.0).clamp(72.0, 104.0)
+        };
+
+        // Right cluster first, so it always has its room.
+        let mut right = ui
+            .new_child(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        right.spacing_mut().item_spacing.x = 4.0;
+        if show_help {
+            self.cmd_button(&mut right, Cmd::Help);
+        }
+        self.cmd_button(&mut right, Cmd::Redo);
+        self.cmd_button(&mut right, Cmd::Undo);
+        right.add_space(8.0);
+        self.event_combo(&mut right, combo_w);
+        if show_caption {
+            right.label(egui::RichText::new("Event").size(12.0).color(t.text_dim));
+        }
+        let right_w = right.min_rect().width();
+
+        let left_rect = Rect::from_min_max(full.min, pos2((full.max.x - right_w - 8.0).max(full.min.x), full.max.y));
+        let mut left = ui.new_child(
+            egui::UiBuilder::new().max_rect(left_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        if let (true, Some(tex)) = (show_logo, &logo) {
+            let size = tex.size_vec2();
+            left.add(egui::Image::new(tex).fit_to_exact_size(vec2(40.0 * size.x / size.y.max(1.0), 40.0)));
+            left.add_space(6.0);
+        }
+        let (r, _) = left.allocate_exact_size(vec2(menus_w, 28.0), Sense::hover());
         let mut menus =
-            ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            left.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
         self.menu_bar(&mut menus);
-        let (r, _) = ui.allocate_exact_size(vec2(14.0, 28.0), Sense::hover());
-        glass::groove(ui.painter(), pos2(r.center().x, r.min.y + 4.0), pos2(r.center().x, r.max.y - 4.0));
-        self.project_tabs(ui);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            self.cmd_button(ui, Cmd::Help);
-            self.cmd_button(ui, Cmd::Redo);
-            self.cmd_button(ui, Cmd::Undo);
-            ui.add_space(8.0);
-            self.event_combo(ui, 140.0);
-            ui.label(egui::RichText::new("Event").size(12.0).color(t.text_dim));
-        });
+        let (r, _) = left.allocate_exact_size(vec2(14.0, 28.0), Sense::hover());
+        glass::groove(left.painter(), pos2(r.center().x, r.min.y + 4.0), pos2(r.center().x, r.max.y - 4.0));
+        // The tabs as `project_tabs` lays them out (label at 12.5 pt + 24 px, 4 px apart).
+        let tab_font = FontId::proportional(12.5);
+        let needed: f32 = self
+            .docs
+            .iter()
+            .map(|d| {
+                let label = format!("{}{}", d.title(), if d.dirty { " •" } else { "" });
+                left.fonts_mut(|f| f.layout_no_wrap(label, tab_font.clone(), t.text).size().x) + 28.0
+            })
+            .sum();
+        if needed <= left.available_width() {
+            self.project_tabs(&mut left);
+        } else {
+            // Too narrow for tabs: the open projects in a menu.
+            left.menu_button("Projects", |ui| {
+                let mut switch = None;
+                for (i, d) in self.docs.iter().enumerate() {
+                    let mark = if d.dirty { " •" } else { "" };
+                    if ui.selectable_label(i == self.active, format!("{}{mark}", d.title())).clicked() {
+                        switch = Some(i);
+                    }
+                }
+                if let Some(i) = switch {
+                    self.active = i;
+                    ui.close();
+                }
+            });
+        }
     }
 
     /// The floating tool dock centred on the bottom edge of the diagram.
@@ -3044,27 +3107,55 @@ impl WaveStormApp {
             &[Cmd::Edit, Cmd::Delete],
             &[Cmd::Report, Cmd::Compare, Cmd::ProjectReports, Cmd::PrintDiagram],
         ];
-        let buttons: usize = groups.iter().map(|g| g.len()).sum();
         let zoom_w = 46.0;
-        let width = buttons as f32 * 34.0 + (groups.len() - 1) as f32 * 15.0 + zoom_w + 16.0;
-        let rect = Rect::from_center_size(
-            pos2(canvas.center().x, canvas.max.y - 34.0),
-            vec2(width.min(canvas.width() - 24.0), 44.0),
+        let (sep_w, row_h) = (15.0, 36.0);
+        let group_w = |g: &[Cmd]| g.len() as f32 * 34.0 + if g.contains(&Cmd::ZoomIn) { zoom_w + 4.0 } else { 0.0 };
+        // Groups go on one row while they fit across the diagram, then wrap onto more rows.
+        let max_w = (canvas.width() - 24.0 - 16.0).max(34.0);
+        let mut rows: Vec<Vec<&[Cmd]>> = vec![Vec::new()];
+        let mut row_w = 0.0;
+        for g in groups {
+            let add = group_w(g) + if row_w > 0.0 { sep_w } else { 0.0 };
+            if row_w > 0.0 && row_w + add > max_w {
+                rows.push(Vec::new());
+                row_w = 0.0;
+            }
+            row_w += group_w(g) + if row_w > 0.0 { sep_w } else { 0.0 };
+            if let Some(r) = rows.last_mut() {
+                r.push(g);
+            }
+        }
+        let row_width = |r: &[&[Cmd]]| r.iter().map(|g| group_w(g)).sum::<f32>() + sep_w * (r.len().max(1) - 1) as f32;
+        let width = rows.iter().map(|r| row_width(r)).fold(0.0, f32::max) + 16.0;
+        let height = rows.len() as f32 * row_h + 8.0;
+        let rect = Rect::from_min_size(
+            pos2(canvas.center().x - width / 2.0, canvas.max.y - 12.0 - height),
+            vec2(width.min(canvas.width() - 24.0), height),
         );
         glass::surface(ui.painter(), rect, 18.0, glass::Surface::Float, &t);
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(8.0, 0.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        child.spacing_mut().item_spacing.x = 4.0;
-        for (i, group) in groups.into_iter().enumerate() {
+        for (k, row) in rows.into_iter().enumerate() {
+            let w = row_width(&row);
+            let row_rect = Rect::from_min_size(
+                pos2(rect.center().x - w / 2.0, rect.min.y + 4.0 + k as f32 * row_h),
+                vec2(w + 4.0, row_h),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new().max_rect(row_rect).layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.spacing_mut().item_spacing.x = 4.0;
+            self.dock_row(&mut child, &row, zoom_w, &t);
+        }
+    }
+
+    /// One row of the glass dock: its groups of buttons with grooves between them.
+    fn dock_row(&mut self, child: &mut Ui, groups: &[&[Cmd]], zoom_w: f32, t: &Tokens) {
+        for (i, group) in groups.iter().enumerate() {
             if i > 0 {
                 let (r, _) = child.allocate_exact_size(vec2(11.0, 26.0), Sense::hover());
                 glass::groove(child.painter(), pos2(r.center().x, r.min.y), pos2(r.center().x, r.max.y));
             }
-            for c in group {
-                self.cmd_button(&mut child, *c);
+            for c in group.iter() {
+                self.cmd_button(child, *c);
                 if *c == Cmd::ZoomIn {
                     let zoom = self.doc().view.zoom;
                     let (r, resp) = child.allocate_exact_size(vec2(zoom_w, 24.0), Sense::click());
@@ -3462,6 +3553,21 @@ impl Cmd {
             Cmd::Redo => "Redo",
         }
     }
+}
+
+/// A tool column that scrolls when the window is too short to show all of it. Dragging does
+/// not scroll it, so palette items can still be dragged onto the diagram.
+fn column_scroll<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .scroll_source(egui::scroll_area::ScrollSource {
+            drag: egui::scroll_area::DragScroll::Never,
+            ..Default::default()
+        })
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, add)
+        .inner
 }
 
 fn separator(ui: &mut Ui) {
