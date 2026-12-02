@@ -29,6 +29,7 @@ WAVEStorm is written entirely in Rust. The same code runs natively on Linux, Win
 - [Project layout](#project-layout)
 - [Development](#development)
   - [Continuous integration and releases](#continuous-integration-and-releases)
+- [Sponsoring](#sponsoring)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -203,6 +204,9 @@ Download the package for your system from the
 The Linux binaries need a Vulkan or OpenGL driver (usually present already) and a glibc from
 roughly Ubuntu 22.04 or newer.
 
+The Windows and macOS warnings go away once the downloads are code-signed, which costs about
+US$220–600 a year; see [Sponsoring](#sponsoring).
+
 Once installed, WAVEStorm checks for a newer release each time it starts and links to its
 download page (turn this off in Settings > General).
 
@@ -365,6 +369,17 @@ workspace `Cargo.toml`. The release workflow builds all the packages and publish
 Release, with notes generated from the git history (`git log`) since the previous tag. There
 is no changelog file: see the [Releases](https://github.com/Coletronix/wavestorm/releases)
 page and the git history.
+
+## Sponsoring
+
+WAVEStorm is free and maintained in spare time. Sponsorship would first pay for **signed
+Windows and macOS downloads**, so they open without the "unknown publisher" and "unidentified
+developer" warnings: an Apple Developer membership (US$99 a year) and a Windows code-signing
+service or certificate (about US$120–500 a year). Organizations that sponsor the project can
+have their logo shown on the project page.
+
+**[Support WAVEStorm on Buy Me a Coffee](https://buymeacoffee.com/Coletronix)**, and see
+[SPONSORS.md](SPONSORS.md) for the costs, what they pay for, and how to become a sponsor.
 
 ## Contributing
 
