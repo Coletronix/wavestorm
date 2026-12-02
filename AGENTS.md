@@ -178,7 +178,7 @@ Keep this section updated at the end of every session.
   project (`library::adopt`) so projects stay self-contained. The full-library test runs when
   the folder exists (`WAVESTORM_RAIN_LIB` or `reference_images/expert_reference/Rainfall`);
   never copy or commit those files.
-- Calculation messages emitted (`calc.rs`): 13 16 19 22 31 37 40 42 43 44 45 46 47 49 55 58 67 70 73 76 77 78 80 82 85 86 89 91 92 93 95 96 97 98 (plus errors 500 520 550 560 595).
+- Calculation messages emitted (`calc.rs`): 13 16 19 22 31 37 40 42 43 44 45 46 47 49 55 58 67 70 73 76 77 78 80 82 85 86 89 91 92 93 95 96 97 98 (plus errors 500 520 550 560 595; WAVEStorm-only warning 700).
 - Expert review pass (2026-10-23), all nine items addressed:
   1. 3-D charts redrawn as solid ribbons (no fill/hatch), first series in front, summary text
      placed clear of the curves (`chart.rs`).
@@ -528,8 +528,20 @@ Keep this section updated at the end of every session.
   or `[STAGE]` records. Import sets `zero_storage` when a pond has none; export writes no
   storage for a zero-storage pond, and `hcp_check::losses` lists any kept-but-unused volumes
   as "Unused storage of zero-storage ponds" (`hcp::tests::pond_without_storage_records_is_a_zero_storage_pond`).
-  The same sample has `Type=Exfilt` with `Velocity=` (ft/s) and `MaxElev=` and no area-basis
-  key; it is reported as unsupported (open: surface or wetted area is not yet known).
+  Exfiltration (2026-12-02, settled by the reference application's printed report of that
+  sample: "4.700 in/hr Exfiltration over Surface area below 2,297.00'", invert 2,295.83' =
+  storage bottom): `Type=Exfilt` with `Velocity=` (ft/s) and `MaxElev=`, no area key and no
+  `Invert`, is `ExfilMode::SurfaceVelocity` starting at the pond's storage bottom; written back
+  the same way (any other start or phase-in is a listed save loss). The key for the wetted-area
+  basis is unknown (needs a sample); unread keys are listed on import. Routed to a culvert it is
+  an underdrain. 24P 100-yr matches the report (outflow 6.67 vs 6.66 cfs, peak 2,298.962' vs
+  2,298.96', storage +0.2 %, all inflow drained;
+  `hcp::tests::infiltration_basin_sample_matches_its_report`, sample in gitignored
+  `reference_images/expert_reference/`). Open: 24P's inflow peak is 3.6 % low (28.06 vs
+  29.11 cfs), from upstream (5-min Tc subcatchment 21S and the ponds feeding 24P).
+  `.hcp` numbers now round to 12 significant digits (`round12`), not 10 decimals.
+  Calc warning 700 (WAVEStorm's own number): exfiltration over the wetted area on storage
+  without sides (stage-area data) would pass nothing.
 - Update check (2026-11-27, user request): at the first frame the desktop app (not headless,
   not wasm) sends `net::Fetch::LatestRelease` (GitHub `releases/latest` API, needs a
   User-Agent) unless `Prefs::check_updates` is off (Settings > General checkbox, desktop only).

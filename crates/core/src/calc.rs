@@ -1062,6 +1062,32 @@ fn route_pond(
                 format!("{} Outlet Device {} is below defined storage", node.label(), i + 1),
             ));
         }
+        // Exfiltration over the wetted area needs storage whose sides are known; stage-area data
+        // has none, and the device would quietly pass nothing. (700: WAVEStorm's own message,
+        // numbered clear of the reference application's catalog.)
+        let wetted = matches!(
+            d.kind,
+            outlets::DeviceKind::Exfiltration {
+                mode: outlets::ExfilMode::WettedVelocity { .. } | outlets::ExfilMode::Conductivity { wetted: true, .. },
+                ..
+            }
+        );
+        if wetted
+            && let (Some(b), Some(t)) = (pond.storage.bottom(), pond.storage.top())
+            && pond.storage.wetted_area(0.5 * (b + t)).is_none()
+        {
+            msgs.push(Message::new(
+                700,
+                Severity::Warning,
+                Some(node.id),
+                format!(
+                    "{} Outlet Device {} exfiltrates over the wetted area, which this storage does not define \
+                     (stage-area data): it passes no flow. Use the surface area, or a storage shape with sides",
+                    node.label(),
+                    i + 1
+                ),
+            ));
+        }
     }
     // Downstream elevation for dynamic tailwater: previous-step elevation of the target node.
     let downstream_elev = |k: usize, step: usize| -> Option<f64> {
@@ -1434,6 +1460,30 @@ mod tests {
         assert!(!pond_mut(&mut p, pond).storage.is_empty(), "the storage is kept");
         let text = crate::report::node_summary(&p, &res, p.node(pond).unwrap()).join("\n");
         assert!(text.contains("Zero storage: outflow = inflow (the defined storage is not used)"), "{text}");
+    }
+
+    #[test]
+    fn wetted_area_exfiltration_on_stage_area_storage_is_warned() {
+        // Stage-area storage has no sides, so exfiltration over the wetted area would pass
+        // nothing without a word.
+        let (mut p, _, pond) = project_with_pond();
+        let exfil = |mode| {
+            OutletDevice::new(
+                "",
+                pond_mut(&mut p.clone(), pond).storage.bottom().unwrap_or(0.0),
+                Routing::Discarded,
+                DeviceKind::Exfiltration { mode, phase_in: 0.0, max_elevation: None },
+            )
+        };
+        let wetted = exfil(outlets::ExfilMode::WettedVelocity { velocity: 1e-4 });
+        let surface = exfil(outlets::ExfilMode::SurfaceVelocity { velocity: 1e-4 });
+        pond_mut(&mut p, pond).devices.push(surface);
+        assert!(!calculate(&p).messages.iter().any(|m| m.code == 700));
+        pond_mut(&mut p, pond).devices.push(wetted);
+        let msgs = calculate(&p).messages;
+        let m = msgs.iter().find(|m| m.code == 700).expect("warning 700");
+        assert_eq!(m.severity, Severity::Warning);
+        assert!(m.text.contains("Outlet Device 3") && m.text.contains("passes no flow"), "{}", m.text);
     }
 
     #[test]

@@ -12,7 +12,7 @@
 use crate::cn::SubArea;
 use crate::geometry::{PipeShape, RatingPoint, Section};
 use crate::link::{Link, LinkSource, ManualHydrograph};
-use crate::outlets::{self, DeviceKind, OpeningShape, OutletDevice, Plane, Routing};
+use crate::outlets::{self, DeviceKind, ExfilMode, OpeningShape, OutletDevice, Plane, Routing};
 use crate::project::*;
 use crate::rainfall::{DurationMode, RainEvent};
 use crate::storage::{CustomKind, StorageVolume, VolumeShape};
@@ -35,16 +35,21 @@ fn first_header() -> String {
 
 // ------------------------------------------------------------------ number helpers
 
-/// Rounds to 10 decimals so values survive a text round trip exactly.
-fn r10(x: f64) -> f64 {
-    if x.is_finite() { (x * 1e10).round() / 1e10 } else { 0.0 }
+/// Rounds to 12 significant digits so values survive a text round trip exactly. (Significant
+/// digits, not decimal places: an exfiltration velocity of 0.000108796296 ft/s keeps all its
+/// digits, where rounding to 10 decimals kept 7.)
+fn round12(x: f64) -> f64 {
+    if !x.is_finite() {
+        return 0.0;
+    }
+    format!("{x:.11e}").parse().unwrap_or(x)
 }
 
 fn fmt(x: f64) -> String {
     if !x.is_finite() {
         return "0".into();
     }
-    let r = (x * 1e12).round() / 1e12;
+    let r = round12(x);
     if r == 0.0 { "0".into() } else { format!("{r}") }
 }
 
@@ -54,11 +59,11 @@ fn clean(s: &str) -> String {
 
 fn parse_num(s: &str) -> Option<f64> {
     let v: f64 = s.split_whitespace().next()?.parse().ok()?;
-    v.is_finite().then(|| r10(v))
+    v.is_finite().then(|| round12(v))
 }
 
 fn parse_nums(s: &str) -> Vec<f64> {
-    s.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).filter(|v| v.is_finite()).map(r10).collect()
+    s.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).filter(|v| v.is_finite()).map(round12).collect()
 }
 
 // ------------------------------------------------------------------ raw parsing
@@ -262,13 +267,13 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
     if let Some(v) = head.nums("TimeSpan")
         && let [a, b, ..] = v[..]
     {
-        project.settings.span_start = r10(a / 3600.0);
-        project.settings.span_end = r10(b / 3600.0);
+        project.settings.span_start = round12(a / 3600.0);
+        project.settings.span_end = round12(b / 3600.0);
     }
     if let Some(v) = head.num("TimeInc")
         && v > 0.0
     {
-        project.settings.dt = r10(v / 3600.0);
+        project.settings.dt = round12(v / 3600.0);
     }
     if let Some(v) = head.take("RunoffMethod") {
         let l = v.to_ascii_lowercase();
@@ -312,7 +317,7 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
     }
     let current_event = head.take("RainEvent");
     if let Some(v) = head.num("LoadingRain") {
-        project.land_use.annual_rainfall = Some(r10(v * 12.0));
+        project.land_use.annual_rainfall = Some(round12(v * 12.0));
     }
     if let Some(v) = head.num("LoadingFactor") {
         project.land_use.correction = v;
@@ -353,7 +358,7 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
                 let vals: Vec<f64> = v
                     .split_whitespace()
                     .filter_map(|t| t.parse::<f64>().ok())
-                    .map(|x| r10(x / MG_L_TO_LB_FT3))
+                    .map(|x| round12(x / MG_L_TO_LB_FT3))
                     .collect();
                 if vals.len() != v.split_whitespace().count() {
                     warnings.push(format!("Land use \"{k}\" has non-numeric values"));
@@ -382,10 +387,10 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
             Some(c) => format!("{family} {c}"),
             None => family,
         };
-        let depth_in = r.num("StormDepth").map(|d| r10(d * 12.0)).unwrap_or(0.0);
+        let depth_in = r.num("StormDepth").map(|d| round12(d * 12.0)).unwrap_or(0.0);
         let mut ev = RainEvent::new(&name, &storm, depth_in);
         if let Some(sec) = r.num("StormDurat") {
-            ev.duration = r10(sec / 3600.0);
+            ev.duration = round12(sec / 3600.0);
         }
         match project.storm(&storm) {
             Some(st) => {
@@ -404,7 +409,7 @@ pub fn import(text: &str) -> Result<(Project, Vec<String>), String> {
         .and_then(|n| project.settings.events.iter().position(|e| e.name.eq_ignore_ascii_case(&n)))
         .unwrap_or(0);
     let p2_default = p2_header
-        .map(|ft| r10(ft * 12.0))
+        .map(|ft| round12(ft * 12.0))
         .or_else(|| project.settings.events.iter().find(|e| e.name.eq_ignore_ascii_case("2-Year")).map(|e| e.depth))
         .unwrap_or(3.0);
 
@@ -611,7 +616,7 @@ fn import_node(
     let name = head.take("Name").unwrap_or_default();
     let xy = head.nums("XYPos").unwrap_or_default();
     let pos = match xy[..] {
-        [x, y, ..] => [r10(x * DIAGRAM_SCALE), r10(-y * DIAGRAM_SCALE)],
+        [x, y, ..] => [round12(x * DIAGRAM_SCALE), round12(-y * DIAGRAM_SCALE)],
         _ => [0.0, 0.0],
     };
     let outs = head.take_all("Outflow");
@@ -721,7 +726,7 @@ fn import_node(
                         } else {
                             0.0
                         };
-                        RatingPoint { depth: d, flow: r10(flow), area: a }
+                        RatingPoint { depth: d, flow: round12(flow), area: a }
                     })
                     .collect();
                 let bank_full = points.iter().map(|p| p.depth).fold(0.0, f64::max);
@@ -835,8 +840,20 @@ fn import_node(
                 let Some(c) = raw.children.get(i) else { continue };
                 let mut r = Rec::new(c);
                 let scope = format!("DEVICE:{k}");
+                let has_invert = r.get("Invert").is_some();
                 match device_from(&mut r) {
-                    Some(d) => {
+                    Some(mut d) => {
+                        // Exfiltration without an invert starts at the bottom of the storage.
+                        if !has_invert && matches!(d.kind, DeviceKind::Exfiltration { .. }) {
+                            match pond.storage.bottom() {
+                                Some(b) => d.invert = b,
+                                None => warnings.push(format!(
+                                    "Node {label}: outlet device {} (exfiltration) has no invert and the pond no \
+                                     storage; its invert was set to 0",
+                                    k + 1
+                                )),
+                            }
+                        }
                         r.keep(&mut foreign, &scope);
                         pond.devices.push(d);
                     }
@@ -862,8 +879,8 @@ fn import_node(
             let mut link = Link::default();
             let flows = head.take_all("Flow");
             if !flows.is_empty() {
-                let t0 = head.num("t0").map(|s| r10(s / 3600.0)).unwrap_or(0.0);
-                let dt = head.num("dt").map(|s| r10(s / 3600.0)).unwrap_or(0.0);
+                let t0 = head.num("t0").map(|s| round12(s / 3600.0)).unwrap_or(0.0);
+                let dt = head.num("dt").map(|s| round12(s / 3600.0)).unwrap_or(0.0);
                 let values: Vec<f64> = flows.iter().flat_map(|l| parse_nums(l)).collect();
                 link.source = LinkSource::Manual(ManualHydrograph { t0, dt, flows: values, per_event: Vec::new() });
             }
@@ -935,7 +952,7 @@ fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64, defaulted: &mut Option<St
                 *defaulted = Some(format!("has no Manning's n and an unknown surface \"{surface}\"; n = 0.15 used"));
                 0.15
             });
-            let p2 = r.num("P2").map(|ft| r10(ft * 12.0)).unwrap_or(p2_default);
+            let p2 = r.num("P2").map(|ft| round12(ft * 12.0)).unwrap_or(p2_default);
             TcKind::Sheet { length, slope, n, p2, surface }
         }
         "shallow" => {
@@ -949,7 +966,7 @@ fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64, defaulted: &mut Option<St
             TcKind::Shallow { length, slope, kv, surface }
         }
         "direct" => {
-            let minutes = r.num("Tc").map(|s| r10(s / 60.0)).unwrap_or(0.0);
+            let minutes = r.num("Tc").map(|s| round12(s / 60.0)).unwrap_or(0.0);
             TcKind::Direct { minutes, length, velocity: 0.0 }
         }
         "lag" => {
@@ -958,7 +975,7 @@ fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64, defaulted: &mut Option<St
             } else {
                 let ci = r.get("Cinterval").and_then(parse_num).unwrap_or(0.0);
                 let cl = r.get("Clength").and_then(parse_num).unwrap_or(0.0);
-                if area_sf > 0.0 { r10(ci * cl / area_sf) } else { 0.0 }
+                if area_sf > 0.0 { round12(ci * cl / area_sf) } else { 0.0 }
             };
             TcKind::Lag { length, slope }
         }
@@ -993,7 +1010,7 @@ fn tc_from(r: &mut Rec, area_sf: f64, p2_default: f64, defaulted: &mut Option<St
 /// Reads one `[DEVICE]` record. Returns `None` (leaving the record untouched) for unknown types.
 fn device_from(r: &mut Rec) -> Option<OutletDevice> {
     let ty = r.get("Type")?.trim().to_ascii_lowercase();
-    if !matches!(ty.as_str(), "culvert" | "orifice" | "bcrweir" | "scvweir") {
+    if !matches!(ty.as_str(), "culvert" | "orifice" | "bcrweir" | "scvweir" | "exfilt") {
         return None;
     }
     r.take("Type");
@@ -1047,6 +1064,17 @@ fn device_from(r: &mut Rec) -> Option<OutletDevice> {
             breadth: r.num("Breadth").unwrap_or(0.0),
             side_z: 0.0,
             rise: None,
+        },
+        // Exfiltration at a velocity (ft/s) over the water's surface area, up to MaxElev. Per
+        // a user's sample and the reference application's report of it ("4.700 in/hr
+        // Exfiltration over Surface area below 2,297.00'"): with no area key the basis is the
+        // surface area, and with no Invert the device starts at the bottom of the storage
+        // (set by the caller, which knows the storage). The key for a wetted-area basis is
+        // not known; any key not read here is listed as unused on import.
+        "exfilt" => DeviceKind::Exfiltration {
+            mode: ExfilMode::SurfaceVelocity { velocity: r.num("Velocity").unwrap_or(0.0) },
+            phase_in: 0.0,
+            max_elevation: r.num("MaxElev"),
         },
         _ => DeviceKind::VeeTrapWeir {
             notch_angle: r.num("Angle").unwrap_or(90.0),
@@ -1557,6 +1585,19 @@ fn export_device(o: &mut Out, d: &OutletDevice, f: &[ForeignEntry], scope: &str)
             o.num("Angle", *notch_angle);
             o.num("C", *cv);
         }
+        DeviceKind::Exfiltration { mode: ExfilMode::SurfaceVelocity { velocity }, max_elevation, .. } => {
+            // No Invert: the format starts exfiltration at the bottom of the storage (a device
+            // starting elsewhere, or phasing in, is listed as lost by `hcp_check::losses`).
+            o.kv("Type", "Exfilt");
+            if !d.description.is_empty() {
+                o.kv("Desc", &d.description);
+            }
+            o.kv("Routing", &routing_text(d.routing));
+            o.num("Velocity", *velocity);
+            if let Some(m) = max_elevation {
+                o.num("MaxElev", *m);
+            }
+        }
         other => {
             // No known counterpart in the interchange format: written by its WAVEStorm name.
             o.kv("Type", other.label());
@@ -1979,7 +2020,13 @@ mod tests {
 
     /// The user-supplied example project (kept out of the repository); skipped when absent.
     fn example_bytes() -> Option<Vec<u8>> {
-        let name = "reference_images/expert_reference/Mountain View Housing Complex Rev. H.hcp";
+        sample_bytes("Mountain View Housing Complex Rev. H.hcp")
+    }
+
+    /// A user-supplied sample in the gitignored `reference_images/expert_reference/`.
+    fn sample_bytes(file: &str) -> Option<Vec<u8>> {
+        let name = format!("reference_images/expert_reference/{file}");
+        let name = name.as_str();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut dir = Some(root);
         while let Some(d) = dir {
@@ -2000,6 +2047,95 @@ mod tests {
             dir = d.parent();
         }
         None
+    }
+
+    /// A user's infiltration basin (pond 24P: culvert fed by a grate and by exfiltration over
+    /// the surface area, i.e. an underdrain) against the reference application's printed report
+    /// of it, 100-year event: outflow 6.66 cfs @ 12.29 h, peak elevation 2,298.96', storage
+    /// 32,196 cf, outflow volume 1.885 af (all of the inflow). Skipped when the file is absent.
+    #[test]
+    fn infiltration_basin_sample_matches_its_report() {
+        let Some(bytes) = sample_bytes("Cherry Springs Pond Retrofit.hcp") else { return };
+        let (p, w) = import_bytes(&bytes).unwrap();
+        assert!(!w.iter().any(|m| m.contains("not supported")), "{w:?}");
+        let pond = p.by_label("24P").unwrap();
+        let NodeData::Pond(pd) = &pond.data else { panic!() };
+        let Some(exfil) = pd.devices.get(2) else { panic!("{:?}", pd.devices) };
+        assert!(matches!(exfil.kind, DeviceKind::Exfiltration { mode: ExfilMode::SurfaceVelocity { .. }, .. }));
+        assert_eq!(exfil.invert, 2295.83);
+        assert_eq!(exfil.routing, Routing::Device(0));
+        assert_eq!(crate::hcp_check::losses(&p), Vec::<String>::new());
+
+        let event = p.settings.events.iter().find(|e| e.name == "100 year").unwrap();
+        let r = calc::calculate_event(&p, event);
+        let res = r.node(pond.id).unwrap();
+        let calc::Detail::Pond(d) = &res.detail else { panic!() };
+        let out = res.outflow.peak();
+        assert!((out.value - 6.66).abs() / 6.66 < 0.01, "outflow {out:?}");
+        assert!((out.time - 12.29).abs() < 0.05, "outflow {out:?}");
+        assert!((d.peak_elevation - 2298.96).abs() < 0.01, "peak elevation {}", d.peak_elevation);
+        assert!((d.peak_storage - 32_196.0).abs() / 32_196.0 < 0.01, "storage {}", d.peak_storage);
+        let af = res.outflow.volume_cf() / 43_560.0;
+        assert!((af - 1.885).abs() < 0.005, "outflow volume {af} af");
+    }
+
+    #[test]
+    fn exfiltration_reads_and_writes_as_the_format_has_it() {
+        let lines = [
+            header().as_str(),
+            "FileUnits=English",
+            "[NODE]",
+            "Number=1P",
+            "Type=Pond",
+            "XYPos=0 0",
+            "[STORAGE]",
+            "[STAGE]",
+            "Elev=100",
+            "Area=0",
+            "[STAGE]",
+            "Elev=104",
+            "Area=4000",
+            "[DEVICE]",
+            "Type=Culvert",
+            "Routing=Primary",
+            "Invert=99",
+            "OutletInvert=98",
+            "Length=50",
+            "Diam=1",
+            "n=0.013",
+            "[DEVICE]",
+            "Type=Exfilt",
+            "Routing=Device 1",
+            "Velocity=0.000108796296296296",
+            "MaxElev=102",
+        ]
+        .join("\r\n");
+        let (p, w) = import(&lines).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        let NodeData::Pond(pd) = &p.nodes[0].data else { panic!() };
+        let d = &pd.devices[1];
+        // 4.700 in/hr over the surface area below 102, from the bottom of the storage.
+        assert_eq!(d.invert, 100.0);
+        assert_eq!(d.routing, Routing::Device(0));
+        let DeviceKind::Exfiltration { mode: ExfilMode::SurfaceVelocity { velocity }, max_elevation, phase_in } =
+            d.kind
+        else {
+            panic!("{:?}", d.kind)
+        };
+        assert!((velocity * 3600.0 * 12.0 - 4.7).abs() < 1e-9, "{velocity} ft/s");
+        assert_eq!((max_elevation, phase_in), (Some(102.0), 0.0));
+
+        // Written back the same way (no Invert), and read back unchanged.
+        let text = export(&p);
+        assert!(text.contains("Type=Exfilt\r\nRouting=Device 1\r\nVelocity="), "{text}");
+        assert!(text.contains("MaxElev=102\r\n"), "{text}");
+        assert_eq!(crate::hcp_check::losses(&p), Vec::<String>::new());
+        // A device starting above the bottom cannot be written: the save says so.
+        let mut q = p.clone();
+        if let NodeData::Pond(pd) = &mut q.nodes[0].data {
+            pd.devices[1].invert = 101.0;
+        }
+        assert!(!crate::hcp_check::losses(&q).is_empty());
     }
 
     #[test]
