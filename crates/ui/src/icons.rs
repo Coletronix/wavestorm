@@ -77,12 +77,32 @@ pub fn draw_node_ex(
     problem: bool,
     tok: &Tokens,
 ) {
+    draw_node_look(p, t, c, d, label, selected, external, problem, false, tok);
+}
+
+/// Like `draw_node_ex`; `catch_basin` draws a pond with negligible storage in its own colours
+/// with "CB" above its number.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_node_look(
+    p: &Painter,
+    t: NodeType,
+    c: Pos2,
+    d: f32,
+    label: &str,
+    selected: bool,
+    external: bool,
+    problem: bool,
+    catch_basin: bool,
+    tok: &Tokens,
+) {
+    let catch_basin = catch_basin && t == NodeType::Pond;
+    let colors = if catch_basin { tok.catch_basin } else { node_colors(t, tok) };
     if tok.glass && t != NodeType::Text {
-        draw_glass_node(p, t, c, d, selected, problem, tok);
+        draw_glass_node(p, t, c, d, selected, problem, colors.1);
     } else {
-        draw_flat_node(p, t, c, d, selected, problem, tok);
+        draw_flat_node(p, t, c, d, selected, problem, colors);
     }
-    let (_, base_stroke) = node_colors(t, tok);
+    let base_stroke = colors.1;
     if external {
         let r = d * 0.11;
         let cc = pos2(c.x, c.y + d * 0.5 + r + 1.0);
@@ -104,10 +124,31 @@ pub fn draw_node_ex(
         }
         p.text(c + vec2(0.0, dy), Align2::CENTER_CENTER, label, FontId::proportional(size), tok.node_text);
     }
+    if catch_basin {
+        let size = (d * 0.2).clamp(5.0, 16.0);
+        let at = c + vec2(0.0, -d * 0.12);
+        if tok.glass {
+            p.text(
+                at + vec2(0.5, 1.0),
+                Align2::CENTER_CENTER,
+                "CB",
+                FontId::proportional(size),
+                glass::alpha(Color32::BLACK, 0.7),
+            );
+        }
+        p.text(at, Align2::CENTER_CENTER, "CB", FontId::proportional(size), tok.node_text);
+    }
 }
 
-fn draw_flat_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, problem: bool, tok: &Tokens) {
-    let (fill, base_stroke) = node_colors(t, tok);
+fn draw_flat_node(
+    p: &Painter,
+    t: NodeType,
+    c: Pos2,
+    d: f32,
+    selected: bool,
+    problem: bool,
+    (fill, base_stroke): (Color32, Color32),
+) {
     let stroke = if selected && t != NodeType::Text { dark(base_stroke) } else { base_stroke };
     let pts = node_outline(t, c, d);
     let width = if selected { (d * 0.09).clamp(3.0, 6.0) } else { (d * 0.025).clamp(1.0, 2.0) };
@@ -165,8 +206,7 @@ const LIGHT: egui::Vec2 = egui::Vec2 { x: -0.6, y: -0.8 };
 /// glass), a chamfer around the top face that is lit on the upper-left edges and shaded on
 /// the lower-right, a recessed top face with a sheen and a specular glint, and a halo when
 /// selected (rose when the node has a problem). Faces are one mesh, so there are no seams.
-fn draw_glass_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, problem: bool, tok: &Tokens) {
-    let (_, hue) = node_colors(t, tok);
+fn draw_glass_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, problem: bool, hue: Color32) {
     let pts = node_outline(t, c, d);
     let n = pts.len();
     if n < 3 {

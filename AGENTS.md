@@ -517,8 +517,10 @@ Keep this section updated at the end of every session.
   backgrounds vanishing (2026-11-13): projects opened from `.hcp` were saved back to `.hcp`.
   Imported `.hcp` files must report no losses (checked in `hcp::tests::round_trip_is_stable`).
   `tests/save_warnings.rs`.
-- Zero-storage ponds (issue #8, 2026-11-23): `Pond::zero_storage` ("Zero storage (catch basin,
-  manhole, flow splitter)" on the Storage tab) routes the pond through `Pond::routed()`, a
+- Zero-storage ponds (issue #8, 2026-11-23): `Pond::zero_storage` (General tab "Pond Type":
+  "Catch Basin (or pond with insignificant storage)" vs "Detention Pond (or other storage
+  area)", as in the user's screenshot of the reference dialog, 2026-12-02; drawn in the
+  `catch_basin` theme colours with "CB" above the number, `icons::draw_node_look`) routes the pond through `Pond::routed()`, a
   copy without storage, so outflow = inflow and the headwater comes from the outlets; the
   volumes are kept. calc, profile, reports and the rating tab use `routed()`. A pond with no
   volumes was already routed this way. The reference application has the same option ("zero

@@ -127,8 +127,9 @@ published results where possible (see [Methods and validation](#methods-and-vali
   - Storage from stage-area/stage-storage data, prismatoids, cones, pipes and arch chambers,
     with stone voids and embedded volumes.
   - A Chamber Wizard that lays out an underground chamber field.
-  - Zero-storage ponds for catch basins, manholes and flow splitters: outflow equals inflow
-    and the water level is where the outlets pass it.
+  - Catch basins (ponds with insignificant storage), also for manholes and flow splitters:
+    outflow equals inflow and the water level is where the outlets pass it. They are drawn
+    in grey with "CB" on the diagram.
 - Outlets: culverts (inlet/outlet control), orifices and grates, broad- and sharp-crested
   weirs, custom weirs, exfiltration, pumps, siphons, delayed gates and rating tables.
   Devices can be compounded.

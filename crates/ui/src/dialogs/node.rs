@@ -579,6 +579,27 @@ fn general(ui: &mut Ui, st: &mut EditState, project: &wavestorm_core::project::P
         }
         NodeData::Pond(p) => {
             ui.add_space(8.0);
+            widgets::group(ui, "Pond Type", |ui| {
+                if widgets::radio(ui, p.zero_storage, "Catch Basin (or pond with insignificant storage)")
+                    .on_hover_text(
+                        "Storage is negligible: outflow equals inflow, and the water level is where the outlets \
+                         pass it. Use it for catch basins, manholes and flow splitters. Any storage on the \
+                         Storage tab is kept but not used.",
+                    )
+                    .clicked()
+                {
+                    p.zero_storage = true;
+                }
+                if widgets::radio(ui, !p.zero_storage, "Detention Pond (or other storage area)")
+                    .on_hover_text(
+                        "The storage on the Storage tab is filled and drained by the outlets (level-pool routing).",
+                    )
+                    .clicked()
+                {
+                    p.zero_storage = false;
+                }
+            });
+            ui.add_space(6.0);
             widgets::check(ui, &mut p.large_units, "Large units (acres, acre-feet) for this pond");
         }
         _ => {}
@@ -1436,24 +1457,14 @@ fn pond_tab(ui: &mut Ui, st: &mut EditState, u: &Units, tab: &str, _doc: &Doc) {
     };
     match tab {
         "Storage" => {
-            ui.horizontal(|ui| {
-                if widgets::radio(ui, !p.zero_storage, "Detention pond")
-                    .on_hover_text("The storage below is filled and drained by the outlets (level-pool routing).")
-                    .clicked()
-                {
-                    p.zero_storage = false;
-                }
-                if widgets::radio(ui, p.zero_storage, "Zero storage (catch basin, manhole, flow splitter)")
-                    .on_hover_text(
-                        "Storage is negligible: outflow equals inflow, and the water level is where the outlets pass \
-                         it. Any storage below is kept but not used.",
-                    )
-                    .clicked()
-                {
-                    p.zero_storage = true;
-                }
-            });
-            ui.add_space(2.0);
+            if p.zero_storage {
+                let t = Tokens::get(ui.ctx());
+                ui.label(
+                    RichText::new("Catch basin (General tab): storage is negligible, so outflow equals inflow.")
+                        .color(t.hint),
+                );
+                ui.add_space(2.0);
+            }
             let rows: Vec<Vec<String>> = p
                 .storage
                 .volumes

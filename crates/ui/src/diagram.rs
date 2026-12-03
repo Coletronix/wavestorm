@@ -1402,7 +1402,8 @@ fn draw_nodes(p: &egui::Painter, doc: &Doc, canvas: Rect, it: &Interaction, t: &
                         .messages
                         .iter()
                         .any(|m| m.node == Some(n.id) && m.severity >= wavestorm_core::calc::Severity::Error);
-                icons::draw_node_ex(p, n.node_type(), c, d, &n.label(), sel, external, problem, t);
+                let catch_basin = matches!(data, NodeData::Pond(pond) if pond.zero_storage);
+                icons::draw_node_look(p, n.node_type(), c, d, &n.label(), sel, external, problem, catch_basin, t);
                 if !n.name.is_empty() {
                     let galley = p.layout(n.name.clone(), FontId::proportional(font * 0.85), t.label_text, d * 3.2);
                     let top = c.y
