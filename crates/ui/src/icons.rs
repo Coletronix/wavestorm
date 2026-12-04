@@ -97,10 +97,18 @@ pub fn draw_node_look(
 ) {
     let catch_basin = catch_basin && t == NodeType::Pond;
     let colors = if catch_basin { (tok.catch_basin[0], tok.catch_basin[1]) } else { node_colors(t, tok) };
+    let art = match t {
+        NodeType::Subcat => "subcat",
+        NodeType::Reach => "reach",
+        NodeType::Pond if catch_basin => "catch_basin",
+        NodeType::Pond => "pond",
+        NodeType::Link => "link",
+        NodeType::Text => "",
+    };
     if tok.glass && t != NodeType::Text {
-        draw_glass_node(p, t, c, d, selected, problem, colors.1, tok);
+        draw_glass_node(p, t, c, d, selected, problem, colors.1, art, tok);
     } else {
-        draw_flat_node(p, t, c, d, selected, problem, colors, tok.problem);
+        draw_flat_node(p, t, c, d, selected, problem, colors, art, tok.problem);
     }
     let base_stroke = colors.1;
     if external {
@@ -136,6 +144,7 @@ fn draw_flat_node(
     selected: bool,
     problem: bool,
     (fill, base_stroke): (Color32, Color32),
+    art: &str,
     problem_ring: Color32,
 ) {
     let stroke = if selected && t != NodeType::Text { dark(base_stroke) } else { base_stroke };
@@ -149,9 +158,14 @@ fn draw_flat_node(
         dashed_polygon(p, &pts, Stroke::new(1.0, stroke));
     } else if t == NodeType::Link {
         link_fill(p, &pts, fill);
+        crate::theme::decor::node(p, art, &pts);
         p.add(Shape::closed_line(pts.clone(), Stroke::new(width, stroke)));
     } else {
-        p.add(Shape::convex_polygon(pts, fill, Stroke::new(width, stroke)));
+        p.add(Shape::convex_polygon(pts.clone(), fill, Stroke::new(width, stroke)));
+        // Theme art is cut to the outline, which is drawn again over it.
+        if crate::theme::decor::node(p, art, &pts) {
+            p.add(Shape::closed_line(pts, Stroke::new(width, stroke)));
+        }
     }
 }
 
@@ -199,6 +213,7 @@ fn draw_glass_node(
     selected: bool,
     problem: bool,
     hue: Color32,
+    art: &str,
     tok: &Tokens,
 ) {
     let iris = &tok.glass_iris;
@@ -271,6 +286,8 @@ fn draw_glass_node(
         mesh.add_triangle(first, first + 1 + i, first + 1 + (i + 1) % n as u32);
     }
     p.add(Shape::mesh(mesh));
+    // Theme art sits on the top face, under the sheen and glint.
+    crate::theme::decor::node(p, art, &inset);
     // The base catches a rainbow, as in thick glass.
     for [a, b] in base {
         p.add(Shape::Path(PathShape::line(vec![a, b], glass::iris_stroke(iris, 1.0, 0.5))));
@@ -344,6 +361,52 @@ pub enum Glyph {
     New,
 }
 
+impl Glyph {
+    /// Every glyph, with the name a theme uses to give it a picture (`decor.icons`).
+    pub const ALL: [(Glyph, &'static str); 35] = [
+        (Glyph::ZoomIn, "zoom-in"),
+        (Glyph::ZoomOut, "zoom-out"),
+        (Glyph::ZoomFit, "zoom-fit"),
+        (Glyph::ZoomSelected, "zoom-selected"),
+        (Glyph::Find, "find"),
+        (Glyph::Delete, "delete"),
+        (Glyph::Edit, "edit"),
+        (Glyph::Report, "report"),
+        (Glyph::Compare, "compare"),
+        (Glyph::ProjectReport, "project-report"),
+        (Glyph::Print, "print"),
+        (Glyph::PrintDiagram, "print-diagram"),
+        (Glyph::Calculator, "calculator"),
+        (Glyph::Units, "units"),
+        (Glyph::LandUse, "land-use"),
+        (Glyph::DiagramSettings, "diagram-settings"),
+        (Glyph::General, "general"),
+        (Glyph::Idf, "idf"),
+        (Glyph::Notes, "notes"),
+        (Glyph::Help, "help"),
+        (Glyph::Messages, "messages"),
+        (Glyph::Underlay, "underlay"),
+        (Glyph::Calibrate, "calibrate"),
+        (Glyph::Trace, "trace"),
+        (Glyph::Pond, "pond"),
+        (Glyph::Measure, "measure"),
+        (Glyph::TcPath, "tc-path"),
+        (Glyph::SubArea, "sub-area"),
+        (Glyph::PlaceUnderlay, "place-underlay"),
+        (Glyph::Pointer, "pointer"),
+        (Glyph::Undo, "undo"),
+        (Glyph::Redo, "redo"),
+        (Glyph::Open, "open"),
+        (Glyph::Save, "save"),
+        (Glyph::New, "new"),
+    ];
+
+    /// The glyph's name in theme files.
+    pub fn name(self) -> &'static str {
+        Glyph::ALL.iter().find(|(g, _)| *g == self).map_or("", |(_, n)| n)
+    }
+}
+
 /// Relative luminance (sRGB, 0..1).
 fn luminance(c: Color32) -> f32 {
     let f = |v: u8| {
@@ -370,6 +433,9 @@ pub fn ink(t: &Tokens, c: Color32) -> Color32 {
 }
 
 pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
+    if crate::theme::decor::icon(p, g.name(), r) {
+        return;
+    }
     if t.glass {
         draw_glass_glyph(p, g, r, t);
         return;

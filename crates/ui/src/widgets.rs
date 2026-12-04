@@ -88,6 +88,7 @@ fn push_button(ui: &mut Ui, label: &str, width: f32, enabled: bool, latched: boo
                 crate::glass::Surface::Rail
             };
             crate::glass::surface(p, rect, t.radius as f32, kind, &t);
+            crate::theme::decor::button(p, rect);
             p.text(rect.center(), Align2::CENTER_CENTER, label, font, if enabled { t.text } else { t.text_disabled });
             if resp.has_focus() {
                 p.rect_stroke(
@@ -109,6 +110,7 @@ fn push_button(ui: &mut Ui, label: &str, width: f32, enabled: bool, latched: boo
         };
         p.rect_filled(rect, t.radius as f32, fill);
         bevel(p, rect, !pressed, &t);
+        crate::theme::decor::button(p, rect);
         let off = if pressed && t.bevel { vec2(1.0, 1.0) } else { Vec2::ZERO };
         let color = if enabled { t.text } else { t.text_disabled };
         if !enabled && t.bevel {
@@ -162,6 +164,7 @@ pub fn tool_button_enabled(
                 &t,
             );
         }
+        crate::theme::decor::key(p, rect);
         draw(p, rect.shrink(6.0), &t);
         if !enabled {
             p.rect_filled(rect.shrink(3.0), 7.0, crate::glass::alpha(t.glass_disabled, 0.65));
@@ -174,6 +177,7 @@ pub fn tool_button_enabled(
         } else if hot {
             bevel(p, rect, true, &t);
         }
+        crate::theme::decor::key(p, rect);
         draw(p, rect.shrink(4.0), &t);
         if !enabled {
             p.rect_filled(rect.shrink(1.0), 0.0, crate::glass::alpha(t.face, 0.65));

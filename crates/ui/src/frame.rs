@@ -177,6 +177,9 @@ impl<'a> Win<'a> {
                 crate::glass::iris_stroke(&t.glass_iris, 1.0, 0.6),
             )));
         }
+        if let Some(r) = &r {
+            crate::theme::decor::window(&ctx.layer_painter(r.response.layer_id), r.response.rect);
+        }
         if self.min_max {
             let rect = r.as_ref().map(|r| r.response.rect);
             let next = match (shape, buttons.minimize, buttons.maximize) {

@@ -108,8 +108,11 @@ and it lets you build the model by drawing on a real, scaled map of the site.
   it builds on and sets only what it changes (colours, corners, shadows, spacing, font sizes);
   the built-in themes are such files too. Add one with View > Theme > Import Theme... (a
   `.json` file, or a `.zip` of several), export any theme from Settings > General to share it
-  or start your own, and on the desktop edit them in the themes folder and reload. See
-  [docs/themes.md](docs/themes.md) for the format and every colour key.
+  or start your own, and on the desktop edit them in the themes folder and reload. A theme can
+  bring pictures too (put them in the zip): bead frames around windows and buttons, a tiled
+  background, ornaments, art inside the node symbols and its own toolbar icons.
+  [docs/themes.md](docs/themes.md) walks through making your own, step by step, with an example
+  theme to start from, and lists every colour key.
 
 ### Familiar features
 

@@ -242,6 +242,17 @@ Results differ somewhat from TR-20 because reaches are routed by this program's 
 In the browser the PDF downloads; on the desktop you choose where to save it.\n\n\
 Project > Export writes the node listing as text or every hydrograph as CSV. Report windows can copy their summary to the clipboard.",
     },
+    Topic {
+        id: "themes",
+        title: "Themes",
+        body: "View > Theme switches between the built-in themes and any you have added. Import Theme... adds a theme file (.json) or a zip of themes and their pictures.\n\n\
+To make your own: write a small JSON file that names a theme to build on and the colours you want to change, for example\n\
+{\"format\": \"wavestorm-theme/1\", \"name\": \"My Theme\", \"extends\": \"modern\", \"colors\": {\"canvas\": \"#f6efe1\"}}\n\
+then import it. Importing it again after an edit replaces it. Settings > General > Appearance > Export... saves any theme as a file to start from or to share.\n\n\
+A theme can also bring pictures in a zip: bead frames around windows and buttons, a background pattern, ornaments, art inside the node symbols and its own toolbar icons. \
+The node symbols keep their shapes, and pictures behind the diagram and charts are kept faint so results stay readable.\n\n\
+The full guide, every colour key and an example theme with pictures are in docs/themes.md in the WAVEStorm source (on GitHub).",
+    },
 ];
 
 pub struct HelpState {

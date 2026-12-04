@@ -2943,6 +2943,7 @@ impl WaveStormApp {
         egui::Panel::top("glass-header").exact_size(56.0).frame(island(8, 8, 8, 4)).show(ui, |ui| {
             let rect = ui.max_rect();
             glass::surface(ui.painter(), rect, 16.0, glass::Surface::Rail, t);
+            theme::decor::panel(ui.painter(), rect);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(rect.shrink2(vec2(12.0, 0.0)))
@@ -2957,6 +2958,7 @@ impl WaveStormApp {
         egui::Panel::left("glass-palette").exact_size(86.0).resizable(false).frame(island(8, 4, 4, 4)).show(ui, |ui| {
             let rect = ui.max_rect();
             glass::surface(ui.painter(), rect, 16.0, glass::Surface::Rail, t);
+            theme::decor::panel(ui.painter(), rect);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(0.0, 10.0))));
             child.vertical_centered(|ui| ui.label(egui::RichText::new("NODES").size(10.0).color(t.text_dim)));
             child.add_space(2.0);
@@ -2967,6 +2969,7 @@ impl WaveStormApp {
             |ui| {
                 let rect = ui.max_rect();
                 glass::surface(ui.painter(), rect, 16.0, glass::Surface::Rail, t);
+                theme::decor::panel(ui.painter(), rect);
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(rect.shrink2(vec2(0.0, 10.0)))
@@ -3151,6 +3154,7 @@ impl WaveStormApp {
             vec2(width.min(canvas.width() - 24.0), height),
         );
         glass::surface(ui.painter(), rect, 18.0, glass::Surface::Float, &t);
+        theme::decor::panel(ui.painter(), rect);
         for (k, row) in rows.into_iter().enumerate() {
             let w = row_width(&row);
             let row_rect = Rect::from_min_size(
@@ -3324,11 +3328,13 @@ impl WaveStormApp {
         if self.styled && generation == self.theme_generation {
             return;
         }
-        let tokens = theme::library::tokens(&self.theme).unwrap_or_else(|e| {
+        let chosen = theme::library::tokens(&self.theme).and_then(|t| Ok((t, theme::library::decor(&self.theme)?)));
+        let (tokens, decor) = chosen.unwrap_or_else(|e| {
             self.status = format!("{e} Showing the Classic theme instead.");
-            theme::library::classic()
+            (theme::library::classic(), None)
         });
         tokens.apply(ctx);
+        theme::decor::install(ctx, decor);
         self.styled = true;
         self.theme_generation = generation;
     }
@@ -3384,7 +3390,9 @@ impl WaveStormApp {
         };
         egui::Panel::top("start-menu").frame(bar).show(ui, |ui| {
             if t.glass {
-                glass::surface(ui.painter(), ui.max_rect().expand2(vec2(12.0, 6.0)), 16.0, glass::Surface::Rail, t);
+                let rect = ui.max_rect().expand2(vec2(12.0, 6.0));
+                glass::surface(ui.painter(), rect, 16.0, glass::Surface::Rail, t);
+                theme::decor::panel(ui.painter(), rect);
             }
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("Project", |ui| {
@@ -3426,6 +3434,7 @@ impl WaveStormApp {
                 ui.painter().rect_filled(card, t.radius as f32, t.face);
                 widgets::bevel(ui.painter(), card, true, t);
             }
+            theme::decor::panel(ui.painter(), card);
             let mut inner = ui.new_child(
                 egui::UiBuilder::new().max_rect(card.shrink(24.0)).layout(egui::Layout::top_down(egui::Align::Center)),
             );

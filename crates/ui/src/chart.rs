@@ -75,8 +75,10 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
     let p = ui.painter_at(rect);
     if t.glass {
         crate::glass::well(&p, rect, 8.0, t.chart_bg, &t);
+        crate::theme::decor::chart(&p, &crate::glass::rounded(rect.shrink(1.0), 7.0));
     } else {
         p.rect_filled(rect, 0.0, t.chart_bg);
+        crate::theme::decor::chart(&p, &[rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]);
         p.rect_stroke(rect, 0.0, Stroke::new(1.0, t.shadow), egui::StrokeKind::Inside);
     }
     let mut top = rect.min.y + 6.0;

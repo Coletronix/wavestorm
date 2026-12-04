@@ -341,6 +341,7 @@ pub fn backdrop(p: &Painter, rect: Rect, t: &Tokens) {
     glow_ellipse(p, at(0.95, 0.12), vec2(w * 0.35, h * 0.45), alpha(iris[0], 0.20));
     glow_ellipse(p, at(0.80, 1.00), vec2(w * 0.50, h * 0.45), alpha(iris[3], 0.18));
     glow_ellipse(p, at(0.15, 0.95), vec2(w * 0.40, h * 0.35), alpha(iris[1], 0.18));
+    crate::theme::decor::backdrop(p, rect);
 }
 
 /// The diagram canvas in the glass theme: the backdrop seen through dark smoked glass.

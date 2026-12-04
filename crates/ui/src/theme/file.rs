@@ -20,8 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The `format` tag of a theme file.
 pub const FORMAT: &str = "wavestorm-theme/1";
-/// Hostile-input caps: file size, name length, inheritance depth.
-pub const MAX_BYTES: usize = 256 * 1024;
+/// Hostile-input caps: file size (pictures included), name length, inheritance depth.
+pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_NAME: usize = 80;
 const MAX_DEPTH: usize = 16;
 /// The theme every chain ends at; it sets every key.
@@ -71,6 +71,12 @@ pub struct ThemeFile {
     /// Colour keys ([`COLOR_KEYS`]) to a colour, or a list of as many colours as the key takes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, Value>,
+    /// Where pictures go (`decor.rs`): frames, backgrounds, ornaments, node art and icons.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub decor: Map<String, Value>,
+    /// Picture names to `data:` URLs (PNG, JPEG, WebP or SVG).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, String>,
 }
 
 /// The shape section, complete.
@@ -155,6 +161,7 @@ pub fn parse(text: &str) -> Result<ThemeFile, String> {
             v => check(v)?,
         }
     }
+    super::decor::check_images(&f)?;
     Ok(f)
 }
 
@@ -263,7 +270,11 @@ pub fn merge(chain: &[&ThemeFile]) -> ThemeFile {
     merged.spacing.clear();
     merged.text.clear();
     merged.lighting.clear();
+    merged.decor.clear();
+    merged.images.clear();
     for f in chain.iter().rev() {
+        deep_merge(&mut merged.decor, &f.decor);
+        merged.images.extend(f.images.iter().map(|(k, v)| (k.clone(), v.clone())));
         merged.dark = f.dark.or(merged.dark);
         merged.style = f.style.or(merged.style);
         deep_merge(&mut merged.shape, &f.shape);
@@ -390,25 +401,29 @@ pub fn resolve<'a>(id: &str, lookup: &dyn Fn(&str) -> Option<&'a ThemeFile>) -> 
 }
 
 /// A theme file as text: the fixed fields first, colours in [`COLOR_KEYS`] order (unknown keys
-/// last), one per line.
+/// last), one per line, then the pictures, one per line.
 pub fn to_text(f: &ThemeFile) -> String {
     let mut head = f.clone();
     head.colors.clear();
+    head.images.clear();
     let mut text = serde_json::to_string_pretty(&head).unwrap_or_default();
-    if f.colors.is_empty() {
-        return text + "\n";
-    }
+    let line = |k: &str, v: String| format!("    {}: {v}", Value::from(k));
     let known = COLOR_KEYS.iter().map(|(k, ..)| *k).filter(|k| f.colors.contains_key(*k));
-    let unknown = f.unknown_colors();
-    let lines: Vec<String> = known
-        .chain(unknown)
-        .map(|k| format!("    {}: {}", Value::from(k), serde_json::to_string(&f.colors[k]).unwrap_or_default()))
+    let colors: Vec<String> = known
+        .chain(f.unknown_colors())
+        .map(|k| line(k, serde_json::to_string(&f.colors[k]).unwrap_or_default()))
         .collect();
-    text.truncate(text.trim_end().trim_end_matches('}').trim_end().len());
-    text.push_str(",\n  \"colors\": {\n");
-    text.push_str(&lines.join(",\n"));
-    text.push_str("\n  }\n}\n");
-    text
+    let images: Vec<String> = f.images.iter().map(|(k, v)| line(k, Value::from(v.as_str()).to_string())).collect();
+    for (name, lines) in [("colors", colors), ("images", images)] {
+        if lines.is_empty() {
+            continue;
+        }
+        text.truncate(text.trim_end().trim_end_matches('}').trim_end().len());
+        text.push_str(&format!(",\n  \"{name}\": {{\n"));
+        text.push_str(&lines.join(",\n"));
+        text.push_str("\n  }\n}");
+    }
+    text + "\n"
 }
 
 #[cfg(test)]

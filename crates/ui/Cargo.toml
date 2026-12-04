@@ -20,6 +20,7 @@ log.workspace = true
 rfd.workspace = true
 ehttp = "0.7.2"
 miniz_oxide = "0.8"
+resvg = { version = "0.50", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

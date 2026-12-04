@@ -3,12 +3,13 @@
 Every colour, corner radius, shadow and font size WAVEStorm draws with comes from a theme file.
 The four built-in themes (Classic, Modern Light, Modern Dark, Iridescent Glass) are such files,
 in [`crates/ui/themes/`](../crates/ui/themes/), and you can add your own: a theme is one small
-JSON file you can share, or several in a `.zip`.
+JSON file you can share, or several in a `.zip`. A theme can also bring pictures: frames,
+backgrounds, ornaments, node art and icons ([Pictures](#pictures)).
 
 ## Using themes
 
 - **View > Theme** lists the themes; **Import Theme...** at the bottom adds a theme file
-  (`.json`) or a zip of theme files and switches to it.
+  (`.json`) or a zip of theme files (and their pictures) and switches to it.
 - **Settings > General > Appearance** lists them too, with **Import Theme...**, **Export...**
   (saves the selected theme as a file: a built-in one is a good starting point for your own),
   and **Remove** for themes you added.
@@ -20,6 +21,58 @@ JSON file you can share, or several in a `.zip`.
 
 A theme that can't be used (for example because the theme it extends was removed) gives way to
 Classic, and the status line says why.
+
+## Making your own theme, step by step
+
+1. **Start from a theme you like.** Make a new text file, `my-theme.json`, that names it in
+   `extends` (`classic`, `modern`, `modern-dark` or `glass`) and changes one colour:
+
+   ```json
+   {
+     "format": "wavestorm-theme/1",
+     "name": "My Theme",
+     "extends": "modern",
+     "colors": { "canvas": "#f6efe1" }
+   }
+   ```
+
+   Everything you leave out comes from the theme you extend. To see every key with its value,
+   pick that theme in **Settings > General > Appearance** and press **Export...**.
+
+2. **Install it.** **View > Theme > Import Theme...** and pick the file; WAVEStorm switches to
+   it. Importing a file with the same name again replaces it, so you can edit and re-import as
+   often as you like. On the desktop you can instead save the file straight into the themes
+   folder (**Settings > General > Appearance > Open Folder**) and press **Reload** after each
+   edit.
+
+3. **Change colours.** The [colour keys](#colour-keys) below say what each one paints; start with
+   `face` (window and panel background), `text`, `canvas` (diagram background), `select` and
+   `arrow`. For a dark theme, extend `modern-dark` (or set `"dark": true`). Shapes, spacing and
+   font sizes are in [Writing a theme](#writing-a-theme).
+
+4. **Add pictures (optional).** Put the theme file and its pictures in a folder, name the
+   pictures in a `decor` section ([Pictures](#pictures)), then zip the folder's contents
+   (Windows: select them, right-click > Send to > Compressed folder; macOS: right-click >
+   Compress; Linux: `zip -r my-theme.zip .` inside the folder) and import the zip. SVG pictures
+   stay sharp at any size; draw them with shapes and paths (text in an SVG is not drawn).
+
+5. **Check it.** Open a report, an edit window and a chart, and try a selected node and one with
+   an error (a red outline): text must stay readable on every background. In the glass style,
+   `lighting` sets how strong shadows and sheens are.
+
+6. **Share it.** **Export...** writes your theme as one file (pictures included) to send to
+   anyone; they import it the same way.
+
+A complete example with pictures is in
+[`docs/theme-example/tide-pool/`](theme-example/tide-pool/): sand and sea-glass colours on
+Modern Light, rope-trimmed windows, a wave pattern on the diagram, a shell in its corner, water
+inside the pond symbols and a lifebuoy Help icon. Zip the contents of that folder and import it
+to try it.
+
+![The Tide Pool example theme](screenshots/theme-example.png)
+
+Developers can preview a theme without opening the app:
+`cargo run -p wavestorm-ui --example snapshot -- --theme my-theme.zip --out preview.png --do "report:1P"`.
 
 ## Writing a theme
 
@@ -73,6 +126,95 @@ mistakes are reported when you import the file, naming the key.
 
 To see every value of a built-in theme, export it, or read the files in
 [`crates/ui/themes/`](../crates/ui/themes/): `classic.json` lists every key.
+
+## Pictures
+
+A theme can decorate with pictures: bead or rhinestone frames around windows and buttons, a
+quilted background, ornaments pinned to corners, art inside the node symbols and its own toolbar
+icons. The built-in themes have none.
+
+The easy way to make one is a zip: the theme file plus its pictures (PNG, JPEG, WebP or SVG),
+named in the theme's `decor` by their path in the zip, relative to the theme file:
+
+```text
+bedazzled.zip
+  bedazzled.json
+  pictures/rhinestones.svg
+  pictures/quilt.svg
+  pictures/heart.svg
+  pictures/gem-pink.svg
+```
+
+```json
+{
+  "format": "wavestorm-theme/1",
+  "name": "Bedazzled",
+  "extends": "glass",
+  "decor": {
+    "window": { "image": "pictures/rhinestones.svg", "slice": 16, "width": 14, "outset": 6 },
+    "backdrop": { "image": "pictures/quilt.svg", "scale": 1.5 },
+    "canvas": { "image": "pictures/quilt.svg", "scale": 1.5, "opacity": 0.3 },
+    "ornaments": [
+      { "image": "pictures/heart.svg", "on": "window", "at": "top-left", "size": 30, "offset": [3, 3] }
+    ],
+    "nodes": { "subcat": { "image": "pictures/gem-pink.svg" } },
+    "icons": { "help": "pictures/heart.svg" }
+  }
+}
+```
+
+Importing the zip puts the pictures into the theme file itself (an `images` section of
+`data:` URLs, after the colours), so the installed theme, and what **Export...** writes, is one
+file that stands alone. You can also write `images` yourself:
+`"images": {"heart": "data:image/svg+xml;base64,..."}`, and refer to `"heart"`.
+
+| `decor` key | What it draws |
+|---|---|
+| `window` | A frame around every window, over its edge. |
+| `panel` | A frame around panels: the glass rails and tool dock, and the start page's card. |
+| `button` | A frame around push buttons (OK, Cancel, ...). |
+| `key` | A frame around toolbar buttons. |
+| `backdrop` | A picture behind everything (glass style: where the aurora is). |
+| `canvas` | A picture behind the routing diagram, at most 50% opaque. |
+| `chart` | A picture behind charts, at most 35% opaque. |
+| `ornaments` | A list of pictures pinned to every window, panel or the canvas. |
+| `nodes` | Art inside node symbols, by kind: `subcat`, `reach`, `pond`, `catch_basin`, `link`. |
+| `icons` | Pictures replacing toolbar icons, by name (below). |
+
+A **frame** (`window`, `panel`, `button`, `key`) is one picture cut into nine pieces, like a
+CSS border image: `slice` says where to cut, in the picture's pixels (SVG units) from its left,
+top, right and bottom edges (one number for all four, or `[l, t, r, b]`). The corners are drawn
+as they are, the edges repeat their piece along the sides (whole copies, so beads stay round),
+and the middle is left out unless `"center": true`. `width` is how wide the frame is drawn in
+points (the slice, when left out), `outset` how far outside the rectangle it sits (negative:
+inside), and `opacity` 0 to 1.
+
+A **background** (`backdrop`, `canvas`, `chart`) has `mode`: `"tile"` (the default: repeated,
+`scale` times its own size), `"stretch"` or `"cover"` (filled in proportion, the overflow cut
+off), and `opacity`.
+
+An **ornament** has `on` (`"window"`, `"panel"` or `"canvas"`), `at` (`top-left`, `top`,
+`top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`; the picture is
+centred there), `size` in points (a width, or `[w, h]`), `offset` (`[x, y]`) and `opacity`.
+
+**Node art** is cut to the node's own outline, so a subcatchment is still a hexagon and a pond a
+triangle: only what is inside changes, and the number is drawn over it. `opacity` is optional.
+In the glass style the art sits on the gem's top face, under its sheen.
+
+**Icon names:** `zoom-in`, `zoom-out`, `zoom-fit`, `zoom-selected`, `find`, `delete`, `edit`,
+`report`, `compare`, `project-report`, `print`, `print-diagram`, `calculator`, `units`,
+`land-use`, `diagram-settings`, `general`, `idf`, `notes`, `help`, `messages`, `underlay`,
+`calibrate`, `trace`, `pond`, `measure`, `tc-path`, `sub-area`, `place-underlay`, `pointer`,
+`undo`, `redo`, `open`, `save`, `new`. An icon the theme doesn't give stays as drawn.
+
+A child theme inherits its parent's decor; set an entry to `null` to remove it
+(`"decor": {"canvas": null}`).
+
+**Limits.** Pictures are checked before they are used: at most 64 in a theme, 1 MB each, 2048
+pixels (SVG units) on a side and 4 million pixels; a theme file is at most 16 MB and a zip may
+unpack to 32 MB. SVG pictures are drawn without text (turn text into paths) and never load
+anything they link to: files, web addresses and pictures embedded inside them are left out. A
+picture that can't be read stops the import with a message naming it.
 
 ## Colour keys
 
@@ -206,6 +348,6 @@ Used when `"style": "glass"`. Its lighting comes from `shade_color`, `sheen_colo
 ## Sharing
 
 A theme is its `.json` file: send it, attach it to an issue, or put it in a repository. To share
-several, zip them (a theme in the zip may extend another in it). **Export...** writes a theme
+several, zip them (a theme in the zip may extend another in it), with any pictures they use. **Export...** writes a theme
 that stands alone: a theme extending one of your own themes is exported with that theme's values
 folded in.

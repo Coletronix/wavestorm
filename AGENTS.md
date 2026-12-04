@@ -337,6 +337,23 @@ Keep this section updated at the end of every session.
   scenes × 4 themes before/after; only General Settings changed (theme buttons). Known: the old
   per-theme `series` values were never drawn (charts used one palette); they now are the
   palette, so the dark themes' 6th series (discarded, purple) is 2.8:1 on Modern Dark.
+- Theme pictures (2026-12-03, user request: themes with custom images, "jewels and beads
+  everywhere", safely). `theme/decor.rs`: a theme's `images` (name → `data:` URL; PNG/JPEG/WebP
+  via `image` with `Limits`, SVG via `resvg` 0.50 without default features: no text, no fonts,
+  `ImageHrefResolver` refuses every link) and `decor` (`window`/`panel`/`button`/`key` nine-slice
+  frames, `backdrop`/`canvas`/`chart` fills, `ornaments`, `nodes` art by kind, `icons` by
+  `Glyph::ALL` name). Zip imports embed the pictures a theme names into its `images`
+  (`library::embed`, paths relative to the theme file), so a stored/exported theme is one
+  file. Hooks: `decor::window` (frame.rs), `panel` (glass rails/dock/start card), `button`/`key`
+  (widgets.rs), `backdrop` (glass::backdrop), `canvas` (diagram.rs), `chart` (chart.rs),
+  `node` (icons.rs: cut to the outline, on the glass top face, outline redrawn in flat style),
+  `icon` (draw_glyph). Each returns at once without decor, so built-in themes are unchanged
+  (re-verified byte-identical, 292 scenes). Rules kept on purpose: node outlines and layout
+  stay in code; canvas/chart pictures capped at 50 %/35 % opacity; caps on count, bytes,
+  pixels, SVG raster size (1024 px, stepped sizes so zooming doesn't make a texture per frame).
+  Texture `Repeat` is not honoured by the kittest/wgpu renderer, so tiles are separate quads
+  clipped to the outline (`clip_convex`). `snapshot --theme file.zip` previews a theme. Docs:
+  `docs/themes.md` § Pictures (`names_are_documented` checks icon and node names).
 - Themes (2026-10-23, user request). Classic / Modern Light / Modern Dark keep the reference
   layout; leave them visually unchanged apart from contrast fixes. Modern Dark contrast is
   guarded by `theme::tests::dark_themes_keep_readable_contrast` (text ≥ 4.5:1, graphics ≥ 3:1);

@@ -1,0 +1,32 @@
+{
+  "format": "wavestorm-theme/1",
+  "name": "Tide Pool",
+  "extends": "modern",
+  "description": "Sand and sea glass, with rope-trimmed windows: an example theme with pictures.",
+  "author": "WAVEStorm example",
+  "shape": {
+    "radius": 6,
+    "window_radius": 10
+  },
+  "colors": {
+    "face": "#e8f2f1",
+    "light": "#f7fbfb",
+    "field": "#ffffff",
+    "canvas": "#f6efe1",
+    "grid": "#e6dcc6",
+    "select": "#1f8a8a",
+    "arrow": "#16607a",
+    "pond": ["#3fa7c629", "#1f7fa6"],
+    "chart_bg": "#fbf8f1",
+    "window_line": "#b08a52"
+  },
+  "decor": {
+    "window": { "image": "pictures/rope.svg", "slice": 8, "width": 7, "outset": 3 },
+    "canvas": { "image": "pictures/waves.svg", "opacity": 0.35 },
+    "ornaments": [
+      { "image": "pictures/shell.svg", "on": "canvas", "at": "bottom-right", "size": 64, "offset": [-48, -44] }
+    ],
+    "nodes": { "pond": { "image": "pictures/water.svg" } },
+    "icons": { "help": "pictures/lifebuoy.svg" }
+  }
+}

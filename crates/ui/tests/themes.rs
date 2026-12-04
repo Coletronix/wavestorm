@@ -2,7 +2,7 @@
 //! falls back to Classic. (One test: the theme library is shared by the whole process.)
 
 use wavestorm_ui::platform::{Incoming, Purpose};
-use wavestorm_ui::theme::{Tokens, library};
+use wavestorm_ui::theme::{Tokens, decor, library};
 use wavestorm_ui::{WaveStormApp, script};
 
 const NIGHT: &str = r##"{
@@ -51,6 +51,35 @@ fn an_imported_theme_is_used_and_removing_it_falls_back() {
     });
     h.run_steps(3);
     assert_eq!(h.state().theme, "night-shift");
+
+    // A zip with pictures: its decor is drawn, and goes away with the theme.
+    let bead = br#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="5" fill="pink"/></svg>"#;
+    let theme = br#"{"format":"wavestorm-theme/1","name":"Beads","extends":"glass","decor":{
+        "window":{"image":"bead.svg","slice":4},"panel":{"image":"bead.svg","slice":4},
+        "button":{"image":"bead.svg","slice":4},"key":{"image":"bead.svg","slice":4},
+        "backdrop":{"image":"bead.svg"},"canvas":{"image":"bead.svg","opacity":0.4},
+        "ornaments":[{"image":"bead.svg","on":"window","size":20},{"image":"bead.svg","on":"canvas","at":"center","size":40}],
+        "nodes":{"subcat":{"image":"bead.svg"},"pond":{"image":"bead.svg"},"link":{"image":"bead.svg"}},
+        "icons":{"zoom-in":"bead.svg","help":"bead.svg"}}}"#;
+    let pack = wavestorm_core::shapefile::zip_store(&[("beads.json", &theme[..]), ("bead.svg", &bead[..])]);
+    h.state_mut().platform.push(Incoming {
+        purpose: Purpose::Theme,
+        name: "beads.zip".into(),
+        path: None,
+        bytes: pack,
+    });
+    h.run_steps(3);
+    assert_eq!(h.state().theme, "beads");
+    assert!(decor::get(&h.ctx).is_some());
+    for cmd in ["select:1P", "report:1P", "edit:1S"] {
+        script(h.state_mut(), cmd);
+        h.run_steps(3);
+    }
+    script(h.state_mut(), "theme:glass");
+    h.run_steps(2);
+    assert!(decor::get(&h.ctx).is_none(), "built-in themes draw no pictures");
+    script(h.state_mut(), "theme:night-shift");
+    h.run_steps(2);
 
     library::remove("night-shift");
     h.run_steps(3);

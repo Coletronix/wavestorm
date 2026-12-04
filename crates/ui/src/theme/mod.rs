@@ -7,10 +7,12 @@
 //!
 //! What stays in code is how things are drawn, not their colours: the `glass` style (`glass.rs`
 //! and `WaveStormApp::glass_chrome`) is a renderer and a layout a theme chooses with
-//! `"style": "glass"`, and its lighting (white sheens, black shadows) is part of that renderer.
-//! `dark` themes lift dark glyph inks (`icons::ink`) and the logo's dark ink so they read on dark
-//! faces.
+//! `"style": "glass"`; the strength and colour of its lighting come from the theme
+//! (`Tokens::shade`, `Tokens::sheen`). `dark` themes lift dark glyph inks (`icons::ink`) and the
+//! logo's dark ink so they read on dark faces. A theme's pictures (frames, backgrounds,
+//! ornaments, node art, icons) are in `decor.rs`.
 
+pub mod decor;
 pub mod file;
 pub mod library;
 

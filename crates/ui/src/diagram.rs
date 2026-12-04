@@ -281,8 +281,11 @@ pub fn show(
     let painter = ui.painter_at(canvas);
     if t.glass {
         crate::glass::canvas(&painter, canvas, &t);
+        crate::theme::decor::canvas(&painter, canvas, &crate::glass::rounded(canvas, 16.0));
     } else {
         painter.rect_filled(canvas, 0.0, t.canvas);
+        let corners = [canvas.left_top(), canvas.right_top(), canvas.right_bottom(), canvas.left_bottom()];
+        crate::theme::decor::canvas(&painter, canvas, &corners);
     }
     let d = doc.project.diagram.symbol_size as f32;
     if doc.fit_pending && canvas.width() > 50.0 {
