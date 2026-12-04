@@ -3,7 +3,7 @@
 use super::{Buttons, conv_field, ok_cancel_apply};
 use crate::doc::Doc;
 use crate::prefs::Prefs;
-use crate::theme::{ThemeKind, Tokens};
+use crate::theme::{Tokens, library as themes};
 use crate::widgets;
 use crate::windows::WindowAction;
 use egui::{Pos2, RichText, vec2};
@@ -149,17 +149,72 @@ pub struct GeneralState {
     pub draft: Prefs,
 }
 
+/// The theme choice in General Settings, with importing, exporting and removing themes.
+fn appearance(ui: &mut egui::Ui, st: &mut GeneralState, actions: &mut Vec<WindowAction>) {
+    let list = themes::list();
+    for (i, l) in list.iter().enumerate() {
+        if i > 0 && !l.builtin && list[i - 1].builtin {
+            ui.separator();
+        }
+        let mut r = widgets::radio(ui, st.draft.theme == l.id, &l.name);
+        if !l.description.is_empty() {
+            r = r.on_hover_text(&l.description);
+        }
+        if r.clicked() {
+            st.draft.theme = l.id.clone();
+        }
+    }
+    let own = list.iter().any(|l| l.id == st.draft.theme && !l.builtin);
+    ui.horizontal(|ui| {
+        if widgets::button(ui, "Import Theme...", 112.0)
+            .on_hover_text("Add a theme file (.json), or a zip of theme files, and switch to it")
+            .clicked()
+        {
+            actions.push(WindowAction::PickFile(crate::platform::Purpose::Theme));
+        }
+        if widgets::button(ui, "Export...", 70.0)
+            .on_hover_text("Save the selected theme as a file to share, or to start a theme of your own from")
+            .clicked()
+            && let Some((name, text)) = themes::export(&st.draft.theme)
+        {
+            actions.push(WindowAction::SaveFile { name, bytes: text.into_bytes(), ext: "json" });
+        }
+        if widgets::button_enabled(ui, "Remove", 70.0, own)
+            .on_hover_text("Remove the selected theme you added")
+            .clicked()
+        {
+            themes::remove(&st.draft.theme);
+            st.draft.theme = themes::DEFAULT.to_string();
+            actions.push(WindowAction::SetPrefs(st.draft.clone()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(folder) = themes::folder() {
+            if widgets::button(ui, "Open Folder", 90.0)
+                .on_hover_text(format!(
+                    "Open the folder holding your themes ({}): edit a file there, then Reload",
+                    folder.display()
+                ))
+                .clicked()
+                && let Err(e) = crate::platform::open_folder(&folder)
+            {
+                actions.push(WindowAction::Status(e));
+            }
+            if widgets::button(ui, "Reload", 64.0).on_hover_text("Read the themes folder again").clicked() {
+                themes::reload();
+            }
+        }
+    });
+    let t = Tokens::get(ui.ctx());
+    for p in themes::problems().iter().take(3) {
+        ui.colored_label(t.warning, p);
+    }
+}
+
 /// Settings > General: per-user preferences, saved for later sessions.
 pub fn general(ctx: &egui::Context, st: &mut GeneralState, actions: &mut Vec<WindowAction>) -> bool {
     let mut keep = true;
     crate::frame::Win::new("General Settings").collapsible(false).resizable(false).show(ctx, |ui| {
-        widgets::group(ui, "Appearance", |ui| {
-            for k in ThemeKind::ALL {
-                if widgets::radio(ui, st.draft.theme == k, k.label()).clicked() {
-                    st.draft.theme = k;
-                }
-            }
-        });
+        widgets::group(ui, "Appearance", |ui| appearance(ui, st, actions));
         widgets::group(ui, "Automatic Backup", |ui| {
             let dim = Tokens::get(ui.ctx()).text_dim;
             #[cfg(not(target_arch = "wasm32"))]

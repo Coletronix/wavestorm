@@ -4,7 +4,7 @@
 use super::{Buttons, conv_field, ok_cancel_apply};
 use crate::theme::Tokens;
 use crate::widgets;
-use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use wavestorm_core::chamber::{ChamberModel, Field};
 use wavestorm_core::units::Units;
 
@@ -207,8 +207,8 @@ fn layout_sketch(ui: &mut Ui, f: &Field, size: egui::Vec2) {
     if !(s.is_finite() && s > 0.0) {
         return;
     }
-    let ink = crate::icons::ink(&t, Color32::from_rgb(20, 20, 160));
-    let water = if t.is_dark() { Color32::from_rgb(0, 130, 150) } else { Color32::from_rgb(0, 230, 255) };
+    let ink = crate::icons::ink(&t, t.chamber_ink);
+    let water = t.chamber_water;
     let w = (l.base_width * s) as f32;
     let h = (l.base_length * s) as f32;
     let bed = Rect::from_center_size(plan_area.center(), vec2(w, h));

@@ -17,6 +17,8 @@ pub enum Purpose {
     RatingCsv,
     /// Several rainfall library files at once (.hcr, .huh, .hci, *-Rain.txt).
     RainLib,
+    /// A theme file, or a zip of them.
+    Theme,
 }
 
 /// A file delivered to the app.
@@ -68,6 +70,7 @@ impl Platform {
             Purpose::RatingCsv => ("Rating table", &["csv", "txt"]),
             Purpose::NoaaCsv => ("Rainfall table, IDF file or NOAA Atlas 14 CSV", &["txt", "hci", "idf", "csv"]),
             Purpose::RainLib => ("Rainfall files", &["hcr", "huh", "hci", "idf", "txt"]),
+            Purpose::Theme => ("WAVEStorm theme (.json or .zip)", &["json", "zip"]),
         }
     }
 
@@ -208,6 +211,24 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
 /// Named text values that persist between sessions: files in the user's configuration folder on
 /// the desktop; in the browser, IndexedDB (see [`store::load`]), which holds far more than
 /// `localStorage` (about 5 MB per site), so recovery copies keep their background images.
+/// Opens a folder in the system's file manager, creating it first (desktop).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_folder(dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Cannot make {}: {e}", dir.display()))?;
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Cannot open {}: {e}", dir.display()))
+}
+
 /// Writes `bytes` to `target` through a temporary file next to it, so a failed or interrupted
 /// write (crash, full disk) never truncates the existing file. Desktop only.
 #[cfg(not(target_arch = "wasm32"))]
@@ -259,6 +280,29 @@ pub mod store {
         #[cfg(target_arch = "wasm32")]
         {
             web::write(key, Some(text))
+        }
+    }
+
+    /// The keys of stored values under `prefix` (a folder ending in `/`): on the desktop, the
+    /// `.json` files in that folder of the configuration folder.
+    pub fn list(prefix: &str) -> Vec<String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(dir) = config_file(prefix.trim_end_matches('/')) else { return Vec::new() };
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().into_string().ok()?;
+                    let stem = name.strip_suffix(".json").or_else(|| name.strip_suffix(".JSON"))?;
+                    e.file_type().ok()?.is_file().then(|| format!("{prefix}{stem}"))
+                })
+                .collect()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            web::list(prefix)
         }
     }
 
@@ -376,6 +420,21 @@ pub mod store {
                 }
             });
             Ok(())
+        }
+
+        pub fn list(prefix: &str) -> Vec<String> {
+            let cached = OPEN.with(|o| {
+                o.borrow().as_ref().map(|(_, m)| m.keys().filter(|k| k.starts_with(prefix)).cloned().collect())
+            });
+            if let Some(keys) = cached {
+                return keys;
+            }
+            let Some(s) = local() else { return Vec::new() };
+            (0..s.length().unwrap_or(0))
+                .filter_map(|i| s.key(i).ok().flatten())
+                .filter_map(|k| k.strip_prefix(PREFIX).map(str::to_string))
+                .filter(|k| k.starts_with(prefix))
+                .collect()
         }
 
         pub fn take_problem() -> Option<String> {

@@ -93,7 +93,7 @@ fn push_button(ui: &mut Ui, label: &str, width: f32, enabled: bool, latched: boo
                 p.rect_stroke(
                     rect.expand(1.5),
                     t.radius as f32 + 1.5,
-                    Stroke::new(1.5, crate::glass::IRIS[0]),
+                    Stroke::new(1.5, t.glass_iris[0]),
                     StrokeKind::Outside,
                 );
             }
@@ -151,7 +151,7 @@ pub fn tool_button_enabled(
     if ui.is_rect_visible(rect) && t.glass {
         let p = ui.painter();
         if pressed {
-            crate::glass::glow(p, rect.center(), size * 0.9, crate::glass::alpha(crate::glass::IRIS[2], 0.22));
+            crate::glass::glow(p, rect.center(), size * 0.9, crate::glass::alpha(t.glass_iris[2], 0.22));
             crate::glass::surface(p, rect, 9.0, crate::glass::Surface::Selected, &t);
         } else {
             crate::glass::surface(
@@ -164,7 +164,7 @@ pub fn tool_button_enabled(
         }
         draw(p, rect.shrink(6.0), &t);
         if !enabled {
-            p.rect_filled(rect.shrink(3.0), 7.0, crate::glass::alpha(Color32::from_rgb(10, 12, 22), 0.65));
+            p.rect_filled(rect.shrink(3.0), 7.0, crate::glass::alpha(t.glass_disabled, 0.65));
         }
     } else if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -646,7 +646,7 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         } else {
             crate::glass::well(p, b, 4.0, t.field);
             if resp.hovered() {
-                p.rect_stroke(b, 4.0, Stroke::new(1.0, crate::glass::IRIS[2]), StrokeKind::Inside);
+                p.rect_stroke(b, 4.0, Stroke::new(1.0, t.glass_iris[2]), StrokeKind::Inside);
             }
         }
     } else {
@@ -673,11 +673,11 @@ pub fn radio(ui: &mut Ui, selected: bool, label: &str) -> Response {
         // A sunken socket; selected holds a glowing glass bead.
         crate::glass::socket(p, c, 6.5, t.field);
         if resp.hovered() && !selected {
-            p.circle_stroke(c, 6.5, Stroke::new(1.0, crate::glass::IRIS[1]));
+            p.circle_stroke(c, 6.5, Stroke::new(1.0, t.glass_iris[1]));
         }
         if selected {
-            crate::glass::glow(p, c, 10.0, crate::glass::alpha(crate::glass::IRIS[2], 0.35));
-            crate::glass::bead(p, c, 4.0, crate::glass::IRIS[0]);
+            crate::glass::glow(p, c, 10.0, crate::glass::alpha(t.glass_iris[2], 0.35));
+            crate::glass::bead(p, c, 4.0, t.glass_iris[0]);
         }
     } else {
         p.circle_filled(c, 6.0, t.field);
@@ -805,7 +805,10 @@ pub fn pill_tab(p: &egui::Painter, r: Rect, on: bool, hovered: bool, label: &str
         crate::glass::surface(p, r.shrink(1.0), 8.0, crate::glass::Surface::Hover, t);
         let y = r.max.y - 2.5;
         let pts = vec![pos2(r.min.x + 8.0, y), pos2(r.max.x - 8.0, y)];
-        p.add(egui::Shape::Path(egui::epaint::PathShape::line(pts, crate::glass::iris_stroke(2.0, 1.0))));
+        p.add(egui::Shape::Path(egui::epaint::PathShape::line(
+            pts,
+            crate::glass::iris_stroke(&t.glass_iris, 2.0, 1.0),
+        )));
     } else if hovered {
         p.rect_filled(r.shrink(1.0), 8.0, crate::theme::white(0.06));
     }

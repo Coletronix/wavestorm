@@ -6,7 +6,7 @@ use crate::platform::Purpose;
 use crate::theme::Tokens;
 use crate::widgets;
 use crate::windows::WindowAction;
-use egui::{Color32, Rect, RichText, Stroke, Ui, pos2, vec2};
+use egui::{Rect, RichText, Stroke, Ui, pos2, vec2};
 use wavestorm_core::geometry::{PipeShape, Section};
 use wavestorm_core::outlets::{DeviceKind, ExfilMode, OpeningShape, OutletDevice, Plane, Routing};
 use wavestorm_core::project::Pond;
@@ -644,7 +644,7 @@ fn sketch(ui: &mut Ui, kind: &DeviceKind) {
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(170.0, 150.0), egui::Sense::hover());
     let p = ui.painter();
-    let water = Color32::from_rgb(0, 236, 240);
+    let water = t.outlet_water;
     let ink = Stroke::new(1.5, t.text);
     match kind {
         DeviceKind::Culvert { shape, width, height, fill, .. } => {
@@ -678,12 +678,12 @@ fn sketch(ui: &mut Ui, kind: &DeviceKind) {
                         pos2(c.x + *width as f32 / 2.0 * s, c.y + *height as f32 / 2.0 * s),
                     ),
                     0.0,
-                    Color32::from_rgb(130, 130, 130),
+                    t.outlet_fill,
                 );
             }
         }
         DeviceKind::Orifice { shape, columns, rows, grate, .. } => {
-            p.rect_filled(rect.shrink(4.0), 0.0, Color32::from_rgb(110, 110, 110));
+            p.rect_filled(rect.shrink(4.0), 0.0, t.outlet_plate);
             let (cols, rws) = ((*columns).clamp(1, 12) as f32, (*rows).clamp(1, 12) as f32);
             let cell = vec2((rect.width() - 16.0) / cols, (rect.height() - 16.0) / rws);
             for i in 0..cols as usize {

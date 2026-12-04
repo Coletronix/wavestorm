@@ -5,7 +5,7 @@ use crate::chart::{self, ChartSpec, ChartView, Series};
 use crate::doc::Doc;
 use crate::theme::Tokens;
 use crate::widgets;
-use egui::{Color32, RichText, vec2};
+use egui::{RichText, vec2};
 use wavestorm_core::project::IdfCurve;
 use wavestorm_core::rainfall::Storm;
 
@@ -153,7 +153,7 @@ pub fn show(ctx: &egui::Context, doc: &mut Doc, st: &mut StormEditor) -> bool {
                     let ys: Vec<f64> = xs.iter().map(|x| storm.fraction_at(*x)).collect();
                     let series = vec![Series {
                         name: storm.name.clone(),
-                        color: Color32::from_rgb(220, 40, 40),
+                        color: Tokens::get(ui.ctx()).storm_curve,
                         x: xs,
                         y: ys,
                         peak_label: None,

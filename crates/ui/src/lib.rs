@@ -41,7 +41,7 @@ use egui::{Align2, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Ui, pos2, ve
 use icons::Glyph;
 use platform::{Incoming, Platform, Purpose};
 use prefs::Prefs;
-use theme::{ThemeKind, Tokens};
+use theme::Tokens;
 use wavestorm_core::project::{Node, NodeData, NodeId, NodeType, Project};
 use wavestorm_core::{geo, terrain};
 use windows::{Window, WindowAction};
@@ -60,7 +60,8 @@ struct PlacedImage {
 pub struct WaveStormApp {
     pub docs: Vec<Doc>,
     pub active: usize,
-    pub theme: ThemeKind,
+    /// The id of the theme in use (`theme::library`).
+    pub theme: String,
     pub prefs: Prefs,
     /// Save preference changes (off for headless runs).
     persist_prefs: bool,
@@ -78,6 +79,8 @@ pub struct WaveStormApp {
     context: Option<ContextMenu>,
     error: Option<String>,
     styled: bool,
+    /// The theme library generation the style was made from.
+    theme_generation: u64,
     untitled: usize,
     canvas_rect: Rect,
     last_backup: f64,
@@ -141,6 +144,7 @@ impl WaveStormApp {
             ),
         };
         library::init(&prefs.rainfall_folder, persist_prefs);
+        theme::library::init(persist_prefs);
         // Projects reopened from the last session get library storms like freshly opened ones.
         let mut docs = docs;
         for d in &mut docs {
@@ -151,7 +155,7 @@ impl WaveStormApp {
         WaveStormApp {
             docs,
             active,
-            theme: prefs.theme,
+            theme: prefs.theme.clone(),
             prefs,
             persist_prefs,
             platform,
@@ -167,6 +171,7 @@ impl WaveStormApp {
             context: None,
             error: restore_notice,
             styled: false,
+            theme_generation: 0,
             untitled: 1,
             canvas_rect: Rect::NOTHING,
             last_backup: 0.0,
@@ -223,7 +228,7 @@ impl WaveStormApp {
             .on_hover_text("Open a new GitHub issue with your version and the app log filled in")
             .clicked()
         {
-            self.report_issue = Some(issue::ReportIssue::new(self.theme.label()));
+            self.report_issue = Some(issue::ReportIssue::new(&theme::library::name(&self.theme)));
         }
         if ui.button("Check for Updates...").on_hover_text("Ask GitHub whether a newer version is out").clicked() {
             self.check_for_update_now(ui.ctx());
@@ -809,6 +814,14 @@ impl WaveStormApp {
                 self.status = format!("Loaded {}", item.name);
             }
             Purpose::RainLib => self.status = library::import(&item.name, &item.bytes)?,
+            Purpose::Theme => {
+                let ids = theme::library::import(&item.name, &item.bytes)?;
+                if let Some(first) = ids.first() {
+                    self.choose_theme(first);
+                }
+                let names: Vec<String> = ids.iter().map(|id| theme::library::name(id)).collect();
+                self.status = format!("Added theme{} {}", if names.len() == 1 { "" } else { "s" }, names.join(", "));
+            }
             Purpose::ImportSubareas => {
                 let text = String::from_utf8_lossy(&item.bytes).into_owned();
                 let mut result = Ok((0, 0, Vec::new()));
@@ -1080,7 +1093,7 @@ impl WaveStormApp {
     /// Applies new preferences and saves them for later sessions.
     fn set_prefs(&mut self, prefs: Prefs) {
         if prefs.theme != self.theme {
-            self.theme = prefs.theme;
+            self.theme = prefs.theme.clone();
             self.styled = false;
         }
         if self.persist_prefs && prefs != self.prefs {
@@ -2923,7 +2936,7 @@ impl WaveStormApp {
     /// docks panels and floats only the tool bar). The status line is plain text with a
     /// clickable messages chip.
     fn glass_chrome(&mut self, ui: &mut Ui, ctx: &egui::Context, t: &Tokens) -> Vec<CanvasAction> {
-        glass::backdrop(&ctx.layer_painter(egui::LayerId::background()), ctx.content_rect());
+        glass::backdrop(&ctx.layer_painter(egui::LayerId::background()), ctx.content_rect(), t);
         let island = |l: i8, r: i8, top: i8, b: i8| {
             egui::Frame::NONE.inner_margin(egui::Margin { left: l, right: r, top, bottom: b })
         };
@@ -2993,7 +3006,7 @@ impl WaveStormApp {
                 glass::recess(ui.painter(), full, 16.0);
                 ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::closed_line(
                     glass::rounded(full.expand(1.0), 17.0),
-                    glass::iris_stroke(1.0, 0.3),
+                    glass::iris_stroke(&t.glass_iris, 1.0, 0.3),
                 )));
                 self.glass_dock(ui, full);
                 actions
@@ -3012,7 +3025,7 @@ impl WaveStormApp {
             .iter()
             .map(|s| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), t.text).size().x) + pad)
             .sum();
-        let logo = logo::texture(ui.ctx(), true);
+        let logo = logo::texture(ui.ctx(), t.is_dark());
         let logo_w = logo.as_ref().map(|tex| 40.0 * tex.size_vec2().x / tex.size_vec2().y.max(1.0) + 6.0);
         // What gives way as the window narrows, in order: the "Event" caption, the logo, the
         // event box's width. The menus and buttons always keep their room; the project tabs
@@ -3214,7 +3227,7 @@ impl WaveStormApp {
                 } else if warnings > 0 {
                     (t.warning, format!("{warnings} warning{}", if warnings == 1 { "" } else { "s" }))
                 } else {
-                    (t.subcat.1, "No warnings".to_string())
+                    (t.subcat[1], "No warnings".to_string())
                 };
                 let w = ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), font.clone(), t.text).size().x) + 28.0;
                 let (r, resp) = ui.allocate_exact_size(vec2(w, 20.0), Sense::click());
@@ -3242,10 +3255,7 @@ impl WaveStormApp {
     /// Draws the whole application.
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        if !self.styled {
-            Tokens::for_kind(self.theme).apply(&ctx);
-            self.styled = true;
-        }
+        self.style(&ctx);
         widgets::set_tips_enabled(&ctx, self.prefs.show_tips);
         let t = Tokens::get(&ctx);
         self.check_for_update(&ctx);
@@ -3307,14 +3317,56 @@ impl WaveStormApp {
         }
     }
 
-    /// The Theme submenu (View menu and the start page).
+    /// Installs the chosen theme when it, or the installed themes, changed. A theme that can't
+    /// be used (removed, or extending one that is gone) gives way to Classic, with a message.
+    fn style(&mut self, ctx: &egui::Context) {
+        let generation = theme::library::generation();
+        if self.styled && generation == self.theme_generation {
+            return;
+        }
+        let tokens = theme::library::tokens(&self.theme).unwrap_or_else(|e| {
+            self.status = format!("{e} Showing the Classic theme instead.");
+            theme::library::classic()
+        });
+        tokens.apply(ctx);
+        self.styled = true;
+        self.theme_generation = generation;
+    }
+
+    /// Switches to theme `id` and remembers it.
+    fn choose_theme(&mut self, id: &str) {
+        self.set_prefs(Prefs { theme: id.to_string(), ..self.prefs.clone() });
+        // Open General Settings windows show the theme in use.
+        for d in &mut self.docs {
+            for w in &mut d.windows {
+                if let Window::General(s) = w {
+                    s.draft.theme = id.to_string();
+                }
+            }
+        }
+    }
+
+    /// The Theme submenu (View menu and the start page): the built-in themes, then the user's.
     fn theme_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Theme", |ui| {
-            for k in ThemeKind::ALL {
-                if ui.radio(self.theme == k, k.label()).clicked() {
-                    self.set_prefs(Prefs { theme: k, ..self.prefs.clone() });
+            let themes = theme::library::list();
+            for (i, l) in themes.iter().enumerate() {
+                if i > 0 && !l.builtin && themes[i - 1].builtin {
+                    ui.separator();
+                }
+                let mut r = ui.radio(self.theme == l.id, &l.name);
+                if !l.description.is_empty() {
+                    r = r.on_hover_text(&l.description);
+                }
+                if r.clicked() {
+                    self.choose_theme(&l.id);
                     ui.close();
                 }
+            }
+            ui.separator();
+            if ui.button("Import Theme...").on_hover_text("Add a theme file (.json) or a zip of them").clicked() {
+                self.platform.pick(Purpose::Theme);
+                ui.close();
             }
         });
     }
@@ -3323,7 +3375,7 @@ impl WaveStormApp {
     /// with New, Open..., Open Sample Project and the recent projects.
     fn start_page(&mut self, ui: &mut Ui, ctx: &egui::Context, t: &Tokens) {
         if t.glass {
-            glass::backdrop(&ctx.layer_painter(egui::LayerId::background()), ctx.content_rect());
+            glass::backdrop(&ctx.layer_painter(egui::LayerId::background()), ctx.content_rect(), t);
         }
         let bar = if t.glass {
             egui::Frame::NONE.inner_margin(egui::Margin { left: 20, right: 20, top: 14, bottom: 8 })
@@ -3642,7 +3694,7 @@ impl eframe::App for WaveStormApp {
 
 /// Drives the app from a short command (used by the offscreen snapshot tool and tests):
 /// `report:1P`, `edit:1S`, `tab:<n>`, `select:1R`, `settings`, `settings-tab:<n>`, `messages`,
-/// `project-report`, `storms`, `uhs`, `units`, `theme:<classic|modern|dark|glass>`, `compare`, `new`,
+/// `project-report`, `storms`, `uhs`, `units`, `theme:<id>` (`classic`, `modern`, `dark` or `modern-dark`, `glass`, or an installed theme's id), `compare`, `new`,
 /// `table`, `inflows` (tabular hydrograph with inflow columns), `general`,
 /// `profile:<labels,…>`, `import-tr20:<path>` and `lookup:<NOAA csv path>` (desktop); drawing
 /// tools: `trace`, `outline:1S`, `subarea:1S`, `tc-path:1S`, `place-background`, `close`;
@@ -3855,10 +3907,9 @@ pub fn script(app: &mut WaveStormApp, cmd: &str) {
         }
         "theme" => {
             app.theme = match arg {
-                "modern" => ThemeKind::Modern,
-                "dark" => ThemeKind::ModernDark,
-                "glass" => ThemeKind::Glass,
-                _ => ThemeKind::Classic,
+                "dark" => "modern-dark".to_string(),
+                id if theme::library::tokens(id).is_ok() => id.to_string(),
+                _ => theme::library::DEFAULT.to_string(),
             };
             app.styled = false;
         }
@@ -3879,7 +3930,7 @@ pub fn script(app: &mut WaveStormApp, cmd: &str) {
         }
         "help" => app.open_window(Window::Help(help::HelpState::topic(if arg.is_empty() { "start" } else { arg }))),
         "about" => app.open_window(Window::About),
-        "report-issue" => app.report_issue = Some(issue::ReportIssue::new(app.theme.label())),
+        "report-issue" => app.report_issue = Some(issue::ReportIssue::new(&theme::library::name(&app.theme))),
         // `update:0.11.0`: the popup as if GitHub had named that release.
         "update" => {
             let tag = if arg.is_empty() { "99.0.0" } else { arg };

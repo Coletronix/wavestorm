@@ -8,20 +8,12 @@ use crate::theme::{Tokens, white};
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, pos2, vec2};
 
-/// Iridescent stops (cyan, blue, violet, rose, amber).
-pub const IRIS: [Color32; 5] = [
-    Color32::from_rgb(94, 231, 255),
-    Color32::from_rgb(96, 165, 250),
-    Color32::from_rgb(167, 139, 250),
-    Color32::from_rgb(244, 114, 182),
-    Color32::from_rgb(253, 211, 130),
-];
-
-/// Colour at `f` (0..1) along the iridescent gradient.
-pub fn iris(f: f32) -> Color32 {
-    let x = f.clamp(0.0, 1.0) * (IRIS.len() - 1) as f32;
-    let i = (x.floor() as usize).min(IRIS.len() - 2);
-    let (a, b) = (IRIS[i], IRIS[i + 1]);
+/// Colour at `f` (0..1) along the iridescent gradient through `stops` (the theme's
+/// `glass_iris`: cyan, blue, violet, rose, amber).
+pub fn iris(stops: &[Color32; 5], f: f32) -> Color32 {
+    let x = f.clamp(0.0, 1.0) * (stops.len() - 1) as f32;
+    let i = (x.floor() as usize).min(stops.len() - 2);
+    let (a, b) = (stops[i], stops[i + 1]);
     crate::widgets::lerp_color(a, b, x - i as f32)
 }
 
@@ -39,10 +31,11 @@ fn diagonal(r: Rect, p: Pos2) -> f32 {
 
 /// A stroke coloured by the iridescent gradient over its own bounding box, `strength` (0..1)
 /// scaling the opacity; the top-left (specular) end is the brightest.
-pub fn iris_stroke(width: f32, strength: f32) -> PathStroke {
+pub fn iris_stroke(stops: &[Color32; 5], width: f32, strength: f32) -> PathStroke {
+    let stops = *stops;
     PathStroke::new_uv(width, move |r, p| {
         let f = diagonal(r, p);
-        alpha(iris(f), strength * (1.0 - 0.45 * f))
+        alpha(iris(&stops, f), strength * (1.0 - 0.45 * f))
     })
 }
 
@@ -129,7 +122,7 @@ pub fn surface(p: &Painter, rect: Rect, radius: f32, kind: Surface, t: &Tokens) 
         Surface::Float => (alpha(t.light, 0.90), alpha(t.face, 0.84), 0.60, 0.18, 4.0, 0.55),
         Surface::Key => (white(0.07), white(0.02), 0.18, 0.10, 2.0, 0.30),
         Surface::Hover => (white(0.16), white(0.05), 0.50, 0.18, 3.0, 0.45),
-        Surface::Selected => (alpha(IRIS[2], 0.42), alpha(IRIS[1], 0.18), 0.95, 0.22, 1.0, 0.35),
+        Surface::Selected => (alpha(t.glass_iris[2], 0.42), alpha(t.glass_iris[1], 0.18), 0.95, 0.22, 1.0, 0.35),
     };
     let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
     // A pressed key sits lower, so its face moves down into the (now thinner) edge.
@@ -144,11 +137,10 @@ pub fn surface(p: &Painter, rect: Rect, radius: f32, kind: Surface, t: &Tokens) 
     p.add(drop.as_shape(face, r));
     // Thickness: the slab's side, seen below the face.
     let side = rounded(face.translate(vec2(0.0, depth)), r);
-    let side_color =
-        if kind == Surface::Selected { Color32::from_rgb(52, 36, 120) } else { Color32::from_rgb(6, 8, 18) };
+    let side_color = if kind == Surface::Selected { t.glass_slab_side_selected } else { t.glass_slab_side };
     gradient_fill(p, &side, alpha(side_color, 0.9), alpha(Color32::BLACK, 0.9));
     let lower: Vec<Pos2> = side.iter().copied().filter(|q| q.y > face.center().y + depth).collect();
-    p.add(Shape::Path(PathShape::line(lower, iris_stroke(1.0, rim * 0.8))));
+    p.add(Shape::Path(PathShape::line(lower, iris_stroke(&t.glass_iris, 1.0, rim * 0.8))));
     // Face.
     let pts = rounded(face, r);
     gradient_fill(p, &pts, top, bottom);
@@ -157,7 +149,7 @@ pub fn surface(p: &Painter, rect: Rect, radius: f32, kind: Surface, t: &Tokens) 
     gradient_fill(p, &sheen_pts, white(sheen), white(0.0));
     bevel(p, face, r, 0.45, 0.4);
     glint(p, face, 0.5);
-    p.add(Shape::Path(PathShape::closed_line(pts, iris_stroke(1.0, rim))));
+    p.add(Shape::Path(PathShape::closed_line(pts, iris_stroke(&t.glass_iris, 1.0, rim))));
 }
 
 /// The inner bevel of a rounded face: a bright line along the upper inner edge fading down the
@@ -205,10 +197,10 @@ fn reorder_open(pts: Vec<Pos2>) -> Vec<Pos2> {
 /// The visible thickness under an already-drawn rounded face: a strip `depth` deep following
 /// its lower outline, with a rainbow line along the bottom. Safe to draw after the face, since
 /// it lies entirely below it.
-pub fn lip(p: &Painter, rect: Rect, radius: f32, depth: f32) {
+pub fn lip(p: &Painter, rect: Rect, radius: f32, depth: f32, t: &Tokens) {
     let lower = reorder_open(rounded(rect, radius).into_iter().filter(|q| q.y >= rect.center().y).collect());
     let mut mesh = Mesh::default();
-    let (top, bottom) = (alpha(Color32::from_rgb(10, 12, 26), 0.95), alpha(Color32::BLACK, 0.95));
+    let (top, bottom) = (alpha(t.glass_lip, 0.95), alpha(Color32::BLACK, 0.95));
     for (i, q) in lower.iter().enumerate() {
         mesh.colored_vertex(*q, top);
         mesh.colored_vertex(*q + vec2(0.0, depth), bottom);
@@ -220,7 +212,7 @@ pub fn lip(p: &Painter, rect: Rect, radius: f32, depth: f32) {
     }
     p.add(Shape::mesh(mesh));
     let base: Vec<Pos2> = lower.iter().map(|q| *q + vec2(0.0, depth)).collect();
-    p.add(Shape::Path(PathShape::line(base, iris_stroke(1.0, 0.5))));
+    p.add(Shape::Path(PathShape::line(base, iris_stroke(&t.glass_iris, 1.0, 0.5))));
 }
 
 /// An engraved line: a shadowed groove with a lit edge beside it.
@@ -355,22 +347,23 @@ fn glow_ellipse(p: &Painter, center: Pos2, radii: egui::Vec2, c: Color32) {
 
 /// The application backdrop: deep navy with violet, cyan and rose aurora glows, so the
 /// translucent rails and docks above it read as glass.
-pub fn backdrop(p: &Painter, rect: Rect) {
-    p.rect_filled(rect, 0.0, Color32::from_rgb(5, 7, 16));
+pub fn backdrop(p: &Painter, rect: Rect, t: &Tokens) {
+    let iris = &t.glass_iris;
+    p.rect_filled(rect, 0.0, t.glass_backdrop);
     let (w, h) = (rect.width(), rect.height());
     let at = |fx: f32, fy: f32| pos2(rect.min.x + w * fx, rect.min.y + h * fy);
-    glow_ellipse(p, at(0.08, 0.05), vec2(w * 0.45, h * 0.55), alpha(IRIS[2], 0.30));
-    glow_ellipse(p, at(0.95, 0.12), vec2(w * 0.35, h * 0.45), alpha(IRIS[0], 0.20));
-    glow_ellipse(p, at(0.80, 1.00), vec2(w * 0.50, h * 0.45), alpha(IRIS[3], 0.18));
-    glow_ellipse(p, at(0.15, 0.95), vec2(w * 0.40, h * 0.35), alpha(IRIS[1], 0.18));
+    glow_ellipse(p, at(0.08, 0.05), vec2(w * 0.45, h * 0.55), alpha(iris[2], 0.30));
+    glow_ellipse(p, at(0.95, 0.12), vec2(w * 0.35, h * 0.45), alpha(iris[0], 0.20));
+    glow_ellipse(p, at(0.80, 1.00), vec2(w * 0.50, h * 0.45), alpha(iris[3], 0.18));
+    glow_ellipse(p, at(0.15, 0.95), vec2(w * 0.40, h * 0.35), alpha(iris[1], 0.18));
 }
 
 /// The diagram canvas in the glass theme: the backdrop seen through dark smoked glass.
 pub fn canvas(p: &Painter, rect: Rect, t: &Tokens) {
-    gradient_fill(p, &rounded(rect, 16.0), lerp_rgba(t.canvas, Color32::from_rgb(20, 24, 48), 0.5), t.canvas);
+    gradient_fill(p, &rounded(rect, 16.0), lerp_rgba(t.canvas, t.glass_canvas_tint, 0.5), t.canvas);
     let (w, h) = (rect.width(), rect.height());
-    glow_ellipse(p, pos2(rect.min.x + w * 0.15, rect.min.y), vec2(w * 0.5, h * 0.6), alpha(IRIS[2], 0.10));
-    glow_ellipse(p, pos2(rect.max.x, rect.max.y), vec2(w * 0.5, h * 0.6), alpha(IRIS[0], 0.07));
+    glow_ellipse(p, pos2(rect.min.x + w * 0.15, rect.min.y), vec2(w * 0.5, h * 0.6), alpha(t.glass_iris[2], 0.10));
+    glow_ellipse(p, pos2(rect.max.x, rect.max.y), vec2(w * 0.5, h * 0.6), alpha(t.glass_iris[0], 0.07));
 }
 
 #[cfg(test)]
@@ -379,10 +372,11 @@ mod tests {
 
     #[test]
     fn iris_runs_through_its_stops() {
-        assert_eq!(iris(0.0), IRIS[0]);
-        assert_eq!(iris(1.0), IRIS[4]);
-        assert_eq!(iris(-3.0), IRIS[0]);
-        assert_eq!(iris(0.5), IRIS[2]);
+        let stops = crate::theme::library::builtin("glass").unwrap().glass_iris;
+        assert_eq!(iris(&stops, 0.0), stops[0]);
+        assert_eq!(iris(&stops, 1.0), stops[4]);
+        assert_eq!(iris(&stops, -3.0), stops[0]);
+        assert_eq!(iris(&stops, 0.5), stops[2]);
     }
 
     #[test]

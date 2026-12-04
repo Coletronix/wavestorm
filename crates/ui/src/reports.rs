@@ -98,16 +98,8 @@ fn tab_button(ui: &mut Ui, label: &str, on: bool) -> bool {
     resp.clicked()
 }
 
-pub(crate) const COLORS: [Color32; 6] = [
-    Color32::from_rgb(40, 200, 60),
-    Color32::from_rgb(160, 160, 160),
-    Color32::from_rgb(30, 120, 255),
-    Color32::from_rgb(240, 60, 60),
-    Color32::from_rgb(240, 160, 30),
-    Color32::from_rgb(160, 60, 200),
-];
-
-fn hydro_series(project: &Project, node: &Node, r: &NodeResult) -> Vec<Series> {
+fn hydro_series(project: &Project, node: &Node, r: &NodeResult, t: &Tokens) -> Vec<Series> {
+    let colors = t.series;
     let u = &node.units(&project.units);
     let mk = |name: &str, h: &wavestorm_core::hydrograph::Hydrograph, c: Color32| Series {
         name: name.into(),
@@ -117,15 +109,15 @@ fn hydro_series(project: &Project, node: &Node, r: &NodeResult) -> Vec<Series> {
         peak_label: Some(format!("{} {}", group(u.flow(h.peak().value), u.flow_dp()), u.flow_label())),
     };
     match node.node_type() {
-        NodeType::Subcat => vec![mk("Runoff", &r.outflow, Color32::from_rgb(20, 190, 220))],
+        NodeType::Subcat => vec![mk("Runoff", &r.outflow, t.runoff)],
         _ => {
-            let mut v = vec![mk("Inflow", &r.inflow, COLORS[0]), mk("Outflow", &r.outflow, COLORS[1])];
+            let mut v = vec![mk("Inflow", &r.inflow, colors[0]), mk("Outflow", &r.outflow, colors[1])];
             let names = ["Primary", "Secondary", "Tertiary", "Discarded"];
             let multi = r.routes.iter().filter(|h| h.has_flow()).count() > 1 || r.routes[1].has_flow();
             if multi {
                 for k in 0..4 {
                     if r.routes[k].has_flow() {
-                        v.push(mk(names[k], &r.routes[k], COLORS[2 + k]));
+                        v.push(mk(names[k], &r.routes[k], colors[2 + k]));
                     }
                 }
             }
@@ -250,15 +242,15 @@ fn profile_view(ui: &mut Ui, prof: &wavestorm_core::profile::Profile, size: egui
             inner.bottom() - ((y - y0) / h) as f32 * inner.height(),
         )
     };
-    let water = if t.is_dark() { Color32::from_rgb(0, 150, 170) } else { Color32::from_rgb(0, 235, 245) };
+    let water = t.profile_water;
     let painter = ui.painter().with_clip_rect(rect.shrink(2.0));
     for s in &prof.shapes {
         let pts: Vec<egui::Pos2> = s.points.iter().map(|p| map(*p)).collect();
         let color = match s.ink {
-            Ink::FlowPath => crate::icons::ink(&t, Color32::from_rgb(30, 60, 220)),
+            Ink::FlowPath => crate::icons::ink(&t, t.profile_flow_path),
             Ink::Structure => t.text,
             Ink::Water | Ink::Outlet => water,
-            Ink::Device => crate::icons::ink(&t, Color32::from_rgb(220, 30, 30)),
+            Ink::Device => crate::icons::ink(&t, t.profile_device),
         };
         if s.filled {
             painter.add(egui::Shape::convex_polygon(pts, color, Stroke::new(1.0, t.text)));
@@ -520,8 +512,7 @@ fn body(ui: &mut Ui, doc: &mut Doc, node: &Node, st: &mut ReportState, size: egu
                     text_area(ui, &lines, (size.y - sec_h - 4.0).max(40.0));
                     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), sec_h), Sense::hover());
                     widgets::sunken(ui.painter(), rect, t.field, &t);
-                    let water =
-                        if t.is_dark() { Color32::from_rgb(0, 150, 170) } else { Color32::from_rgb(95, 215, 230) };
+                    let water = t.section_water;
                     let painter = ui.painter().with_clip_rect(rect.shrink(2.0));
                     crate::section_view::draw(&painter, rect.shrink(4.0), sec, Some(depth), t.text, water, 1.5);
                 }
@@ -546,7 +537,7 @@ fn body(ui: &mut Ui, doc: &mut Doc, node: &Node, st: &mut ReportState, size: egu
                     }
                 });
             } else {
-                let series = hydro_series(project, node, r);
+                let series = hydro_series(project, node, r, &Tokens::get(ui.ctx()));
                 let summary = summary_lines(project, node, r, &doc.results.event_heading);
                 let y_label = format!("Flow ({})", project.units.flow_label());
                 let spec = ChartSpec {
@@ -610,6 +601,7 @@ fn calculating(ui: &mut Ui, done: usize, total: usize, size: egui::Vec2) {
 }
 
 fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &mut ReportState, size: egui::Vec2) {
+    let colors = Tokens::get(ui.ctx()).series;
     let u = &node.units(&project.units);
     let mut series = Vec::new();
     let mut marks = Vec::new();
@@ -655,7 +647,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
                 let names = ["Primary", "Secondary", "Tertiary", "Discarded"];
                 let mut total = Series {
                     name: "Total".into(),
-                    color: COLORS[1],
+                    color: colors[1],
                     x: flows.iter().map(|f| u.flow(f.total())).collect(),
                     y: elevs.iter().map(|e| u.len(*e)).collect(),
                     peak_label: None,
@@ -672,7 +664,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
                         cols.push(vals.clone());
                         series.push(Series {
                             name: names[k].into(),
-                            color: COLORS[2 + k],
+                            color: colors[2 + k],
                             x: vals,
                             y: elevs.iter().map(|e| u.len(*e)).collect(),
                             peak_label: None,
@@ -690,7 +682,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
                 cols.push(stor.clone());
                 series.push(Series {
                     name: "Storage".into(),
-                    color: COLORS[2],
+                    color: colors[2],
                     x: stor,
                     y: elevs.iter().map(|e| u.len(*e)).collect(),
                     peak_label: None,
@@ -728,7 +720,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
             cols.push(q.clone());
             series.push(Series {
                 name: "Discharge".into(),
-                color: COLORS[2],
+                color: colors[2],
                 x: q,
                 y: depths.iter().map(|y| u.len(reach.inlet_invert + y)).collect(),
                 peak_label: None,
@@ -762,6 +754,7 @@ fn rating_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
 }
 
 fn sizing_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &mut ReportState, size: egui::Vec2) {
+    let colors = Tokens::get(ui.ctx()).series;
     let u = &node.units(&project.units);
     let curve = wavestorm_core::routing::pond_sizing(&r.inflow);
     if curve.is_empty() {
@@ -776,7 +769,7 @@ fn sizing_tab(ui: &mut Ui, project: &Project, node: &Node, r: &NodeResult, st: &
         let cols = vec![q.iter().step_by(step).copied().collect(), v.iter().step_by(step).copied().collect()];
         let _ = data_table(ui, &heads, &cols, size.y, false);
     } else {
-        let series = vec![Series { name: "Storage".into(), color: COLORS[2], x: v, y: q, peak_label: None }];
+        let series = vec![Series { name: "Storage".into(), color: colors[2], x: v, y: q, peak_label: None }];
         let summary = vec![
             format!("Peak Inflow={}", u.fmt_flow(r.inflow.peak().value)),
             format!("Inflow Volume={}", u.fmt_volume(r.inflow.volume_cf())),
@@ -1244,6 +1237,7 @@ fn compare_rows(doc: &Doc, st: &CompareState) -> Vec<Vec<String>> {
 }
 
 fn compare_body(ui: &mut Ui, doc: &mut Doc, st: &mut CompareState, size: egui::Vec2) {
+    let colors = Tokens::get(ui.ctx()).series;
     if st.tab == 0 {
         let flow = doc.project.units.flow_label().to_string();
         let heads: Vec<(String, String)> = ["Node", "Inflow", "Outflow", "Primary", "Secondary"]
@@ -1278,7 +1272,7 @@ fn compare_body(ui: &mut Ui, doc: &mut Doc, st: &mut CompareState, size: egui::V
             };
             series.push(Series {
                 name: n.label(),
-                color: COLORS[i % COLORS.len()],
+                color: colors[i % colors.len()],
                 x: (0..h.len()).map(|k| h.time(k)).collect(),
                 y: h.q.iter().map(|q| u.flow(*q)).collect(),
                 peak_label: Some(format!("{} {}", group(u.flow(h.peak().value), u.flow_dp()), u.flow_label())),

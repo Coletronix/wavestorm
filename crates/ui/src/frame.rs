@@ -171,10 +171,10 @@ impl<'a> Win<'a> {
                 crate::glass::rounded(rect, 14.0).into_iter().map(|q| pos2(q.x, q.y.min(sheen.max.y))).collect();
             crate::glass::gradient_fill(&p, &pts, crate::theme::white(0.05), crate::theme::white(0.0));
             crate::glass::bevel(&p, rect, 14.0, 0.4, 0.5);
-            crate::glass::lip(&p, rect, 14.0, 4.0);
+            crate::glass::lip(&p, rect, 14.0, 4.0, &t);
             p.add(egui::Shape::Path(egui::epaint::PathShape::closed_line(
                 crate::glass::rounded(rect, 14.0),
-                crate::glass::iris_stroke(1.0, 0.6),
+                crate::glass::iris_stroke(&t.glass_iris, 1.0, 0.6),
             )));
         }
         if self.min_max {
@@ -223,7 +223,7 @@ fn caption_box(
     if t.glass {
         // Round, borderless boxes that light up on hover (close turns rose).
         if resp.hovered() {
-            let c = if key == "close" { crate::glass::IRIS[3] } else { egui::Color32::from_rgb(70, 80, 120) };
+            let c = if key == "close" { t.glass_iris[3] } else { t.glass_caption_hover };
             crate::glass::bead(p, b.center(), 8.5, c);
         }
         glyph(p, b.center(), Stroke::new(1.4, if resp.hovered() { t.text } else { t.text_dim }));
@@ -234,7 +234,7 @@ fn caption_box(
         b,
         0.0,
         if hot && key == "close" {
-            egui::Color32::from_rgb(220, 60, 60)
+            t.close_hover
         } else if hot {
             t.light
         } else {
@@ -258,8 +258,8 @@ fn caption(ui: &mut Ui, title: &str, closable: bool, shape: Option<Shape>) -> Ca
     if t.glass {
         // A glowing iridescent bead instead of the water drop, and quiet title text.
         let c = rect.left_center() + vec2(8.0, 0.0);
-        crate::glass::glow(p, c, 10.0, crate::glass::alpha(crate::glass::IRIS[2], 0.5));
-        crate::glass::bead(p, c, 4.5, crate::glass::IRIS[0]);
+        crate::glass::glow(p, c, 10.0, crate::glass::alpha(t.glass_iris[2], 0.5));
+        crate::glass::bead(p, c, 4.5, t.glass_iris[0]);
         p.with_clip_rect(rect.shrink2(vec2(22.0, 0.0))).text(
             pos2(rect.min.x + 22.0, rect.center().y),
             Align2::LEFT_CENTER,
@@ -277,10 +277,10 @@ fn caption(ui: &mut Ui, title: &str, closable: bool, shape: Option<Shape>) -> Ca
         }
         // A small water-drop emblem.
         let c = rect.left_center() + vec2(10.0, 0.0);
-        p.circle_filled(c + vec2(0.0, 2.0), 4.5, egui::Color32::from_rgb(90, 170, 240));
+        p.circle_filled(c + vec2(0.0, 2.0), 4.5, t.caption_drop);
         p.add(egui::Shape::convex_polygon(
             vec![c + vec2(0.0, -6.0), c + vec2(4.2, 0.5), c + vec2(-4.2, 0.5)],
-            egui::Color32::from_rgb(90, 170, 240),
+            t.caption_drop,
             Stroke::NONE,
         ));
         let text_color = if t.bevel { t.caption_text } else { t.text };

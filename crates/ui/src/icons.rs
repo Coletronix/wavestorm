@@ -5,7 +5,7 @@
 //! set ([`draw_glass_glyph`]): line icons stroked with the iridescent gradient over translucent
 //! glass bodies, after the clear glass icon references in `reference_images/research/glass/`.
 
-use crate::glass::{self, IRIS};
+use crate::glass;
 use crate::theme::{Tokens, white};
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
@@ -50,10 +50,10 @@ pub fn node_outline(t: NodeType, c: Pos2, d: f32) -> Vec<Pos2> {
 
 pub fn node_colors(t: NodeType, tok: &Tokens) -> (Color32, Color32) {
     match t {
-        NodeType::Subcat => tok.subcat,
-        NodeType::Reach => tok.reach,
-        NodeType::Pond => tok.pond,
-        NodeType::Link => tok.link,
+        NodeType::Subcat => (tok.subcat[0], tok.subcat[1]),
+        NodeType::Reach => (tok.reach[0], tok.reach[1]),
+        NodeType::Pond => (tok.pond[0], tok.pond[1]),
+        NodeType::Link => (tok.link[0], tok.link[1]),
         NodeType::Text => (Color32::TRANSPARENT, tok.shadow),
     }
 }
@@ -96,11 +96,11 @@ pub fn draw_node_look(
     tok: &Tokens,
 ) {
     let catch_basin = catch_basin && t == NodeType::Pond;
-    let colors = if catch_basin { tok.catch_basin } else { node_colors(t, tok) };
+    let colors = if catch_basin { (tok.catch_basin[0], tok.catch_basin[1]) } else { node_colors(t, tok) };
     if tok.glass && t != NodeType::Text {
-        draw_glass_node(p, t, c, d, selected, problem, colors.1);
+        draw_glass_node(p, t, c, d, selected, problem, colors.1, &tok.glass_iris);
     } else {
-        draw_flat_node(p, t, c, d, selected, problem, colors);
+        draw_flat_node(p, t, c, d, selected, problem, colors, tok.problem);
     }
     let base_stroke = colors.1;
     if external {
@@ -148,14 +148,14 @@ fn draw_flat_node(
     selected: bool,
     problem: bool,
     (fill, base_stroke): (Color32, Color32),
+    problem_ring: Color32,
 ) {
     let stroke = if selected && t != NodeType::Text { dark(base_stroke) } else { base_stroke };
     let pts = node_outline(t, c, d);
     let width = if selected { (d * 0.09).clamp(3.0, 6.0) } else { (d * 0.025).clamp(1.0, 2.0) };
     if problem && t != NodeType::Text {
-        let red = Color32::from_rgb(220, 20, 20);
         let big = node_outline(t, c, d * 1.18);
-        p.add(Shape::closed_line(big, Stroke::new((d * 0.05).clamp(2.0, 3.5), red)));
+        p.add(Shape::closed_line(big, Stroke::new((d * 0.05).clamp(2.0, 3.5), problem_ring)));
     }
     if t == NodeType::Text {
         dashed_polygon(p, &pts, Stroke::new(1.0, stroke));
@@ -206,15 +206,25 @@ const LIGHT: egui::Vec2 = egui::Vec2 { x: -0.6, y: -0.8 };
 /// glass), a chamfer around the top face that is lit on the upper-left edges and shaded on
 /// the lower-right, a recessed top face with a sheen and a specular glint, and a halo when
 /// selected (rose when the node has a problem). Faces are one mesh, so there are no seams.
-fn draw_glass_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, problem: bool, hue: Color32) {
+#[allow(clippy::too_many_arguments)]
+fn draw_glass_node(
+    p: &Painter,
+    t: NodeType,
+    c: Pos2,
+    d: f32,
+    selected: bool,
+    problem: bool,
+    hue: Color32,
+    iris: &[Color32; 5],
+) {
     let pts = node_outline(t, c, d);
     let n = pts.len();
     if n < 3 {
         return;
     }
     if problem {
-        glass::glow(p, c, d * 0.9, glass::alpha(IRIS[3], 0.45));
-        p.add(Shape::closed_line(node_outline(t, c, d * 1.18), Stroke::new((d * 0.04).clamp(1.5, 3.0), IRIS[3])));
+        glass::glow(p, c, d * 0.9, glass::alpha(iris[3], 0.45));
+        p.add(Shape::closed_line(node_outline(t, c, d * 1.18), Stroke::new((d * 0.04).clamp(1.5, 3.0), iris[3])));
     } else if selected {
         glass::glow(p, c, d * 0.95, glass::alpha(hue, 0.42));
     }
@@ -278,7 +288,7 @@ fn draw_glass_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, pr
     p.add(Shape::mesh(mesh));
     // The base catches a rainbow, as in thick glass.
     for [a, b] in base {
-        p.add(Shape::Path(PathShape::line(vec![a, b], glass::iris_stroke(1.0, 0.5))));
+        p.add(Shape::Path(PathShape::line(vec![a, b], glass::iris_stroke(iris, 1.0, 0.5))));
     }
     // Sheen over the upper half of the face, and a glint.
     let sheen: Vec<Pos2> = inset.iter().map(|q| pos2(q.x, q.y.min(centre.y))).collect();
@@ -287,7 +297,7 @@ fn draw_glass_node(p: &Painter, t: NodeType, c: Pos2, d: f32, selected: bool, pr
     p.add(Shape::closed_line(inset, Stroke::new(0.8, white(0.16))));
     let width = if selected { (d * 0.04).clamp(1.5, 2.6) } else { 1.0 };
     p.add(Shape::closed_line(pts.clone(), Stroke::new(width, if selected { lift(hue) } else { shade(hue, 0.15) })));
-    p.add(Shape::Path(PathShape::closed_line(pts, glass::iris_stroke(1.0, if selected { 0.9 } else { 0.5 }))));
+    p.add(Shape::Path(PathShape::closed_line(pts, glass::iris_stroke(iris, 1.0, if selected { 0.9 } else { 0.5 }))));
 }
 
 /// A lighter version of a hue (selected rims).
@@ -389,19 +399,19 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
     match g {
         Glyph::ZoomIn | Glyph::ZoomOut => {
             let lc = c + vec2(-s * 0.08, -s * 0.08);
-            p.circle_filled(lc, s * 0.33, Color32::from_rgb(230, 240, 255));
+            p.circle_filled(lc, s * 0.33, t.icon_lens);
             p.circle_stroke(lc, s * 0.33, Stroke::new(1.6, ink));
             p.line_segment([lc + vec2(s * 0.24, s * 0.24), c + vec2(s * 0.48, s * 0.48)], Stroke::new(3.0, ink));
             // The lens is always light, so its sign stays dark.
-            let sign = if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink };
+            let sign = t.icon_paper_ink;
             p.line_segment([lc - vec2(s * 0.17, 0.0), lc + vec2(s * 0.17, 0.0)], Stroke::new(1.8, sign));
             if g == Glyph::ZoomIn {
                 p.line_segment([lc - vec2(0.0, s * 0.17), lc + vec2(0.0, s * 0.17)], Stroke::new(1.8, sign));
             }
         }
         Glyph::ZoomFit | Glyph::ZoomSelected => {
-            let col = Color32::from_rgb(200, 30, 30);
-            p.rect_filled(r.shrink(s * 0.12), 0.0, Color32::from_rgb(255, 235, 235));
+            let col = t.icon_zoom;
+            p.rect_filled(r.shrink(s * 0.12), 0.0, t.icon_zoom_fill);
             p.rect_stroke(r.shrink(s * 0.12), 0.0, Stroke::new(1.2, col), egui::StrokeKind::Inside);
             for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
                 let tip = c + vec2(dx, dy) * s * 0.4;
@@ -411,42 +421,42 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 p.add(Shape::convex_polygon(vec![tip, back + side, back - side], col, Stroke::NONE));
             }
             if g == Glyph::ZoomSelected {
-                p.circle_filled(c, s * 0.1, if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink });
+                p.circle_filled(c, s * 0.1, t.icon_paper_ink);
             }
         }
         Glyph::Find => {
             for dx in [-0.2, 0.2] {
                 let cc = c + vec2(dx * s, s * 0.12);
                 p.circle_filled(cc, s * 0.2, ink);
-                p.circle_filled(cc, s * 0.1, Color32::from_rgb(150, 190, 240));
+                p.circle_filled(cc, s * 0.1, t.icon_find_lens);
                 p.rect_filled(Rect::from_center_size(c + vec2(dx * s, -s * 0.18), vec2(s * 0.18, s * 0.3)), 1.0, ink);
             }
         }
         Glyph::Delete => {
-            let x = k(Color32::from_rgb(30, 30, 30));
+            let x = k(t.icon_delete);
             p.line_segment([r.left_top() + vec2(3.0, 3.0), r.right_bottom() - vec2(3.0, 3.0)], Stroke::new(3.0, x));
             p.line_segment([r.right_top() + vec2(-3.0, 3.0), r.left_bottom() + vec2(3.0, -3.0)], Stroke::new(3.0, x));
         }
         Glyph::Edit | Glyph::Notes => {
             let page = Rect::from_min_size(r.min + vec2(s * 0.1, 0.0), vec2(s * 0.62, s * 0.9));
-            p.rect_filled(page, 0.0, Color32::WHITE);
+            p.rect_filled(page, 0.0, t.icon_paper);
             p.rect_stroke(page, 0.0, thin, egui::StrokeKind::Inside);
             for j in 0..4 {
                 let y = page.min.y + s * (0.2 + 0.17 * j as f32);
                 p.line_segment(
                     [pos2(page.min.x + 3.0, y), pos2(page.max.x - 3.0, y)],
-                    Stroke::new(1.0, if t.is_dark() { Color32::from_rgb(150, 150, 150) } else { t.shadow }),
+                    Stroke::new(1.0, t.icon_paper_rule),
                 );
             }
             if g == Glyph::Edit {
                 let a = c + vec2(s * 0.42, -s * 0.38);
                 let b = c + vec2(-s * 0.02, s * 0.12);
-                p.line_segment([a, b], Stroke::new(3.0, Color32::from_rgb(200, 150, 30)));
+                p.line_segment([a, b], Stroke::new(3.0, t.icon_pencil));
                 p.line_segment([b, b + vec2(-s * 0.08, s * 0.08)], Stroke::new(2.0, ink));
             }
         }
         Glyph::Report | Glyph::Compare => {
-            p.rect_filled(r, 0.0, Color32::from_rgb(255, 255, 190));
+            p.rect_filled(r, 0.0, t.icon_chart_paper);
             p.rect_stroke(r, 0.0, thin, egui::StrokeKind::Inside);
             let pts: Vec<Pos2> = (0..12)
                 .map(|i| {
@@ -455,7 +465,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                     pos2(r.min.x + 2.0 + f * (r.width() - 4.0), r.max.y - 2.0 - y * (r.height() - 5.0))
                 })
                 .collect();
-            p.add(Shape::line(pts, Stroke::new(1.6, Color32::from_rgb(20, 60, 220))));
+            p.add(Shape::line(pts, Stroke::new(1.6, t.icon_chart_line)));
             if g == Glyph::Compare {
                 let pts: Vec<Pos2> = (0..12)
                     .map(|i| {
@@ -464,43 +474,36 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                         pos2(r.min.x + 2.0 + f * (r.width() - 4.0), r.max.y - 2.0 - y * (r.height() - 5.0))
                     })
                     .collect();
-                p.add(Shape::line(pts, Stroke::new(1.6, Color32::from_rgb(220, 40, 40))));
+                p.add(Shape::line(pts, Stroke::new(1.6, t.icon_chart_line2)));
             }
         }
         Glyph::ProjectReport => {
-            p.rect_filled(r, 0.0, Color32::WHITE);
+            p.rect_filled(r, 0.0, t.icon_paper);
             p.rect_stroke(r, 0.0, thin, egui::StrokeKind::Inside);
             for j in 0..4 {
                 let y = r.min.y + 3.0 + j as f32 * (r.height() - 6.0) / 3.0;
-                p.line_segment(
-                    [pos2(r.min.x + 3.0, y), pos2(r.max.x - 3.0, y)],
-                    Stroke::new(1.0, if t.is_dark() { Color32::from_rgb(150, 150, 150) } else { t.shadow }),
-                );
-                p.rect_filled(
-                    Rect::from_min_size(pos2(r.min.x + 3.0, y - 1.0), vec2(3.0, 2.0)),
-                    0.0,
-                    Color32::from_rgb(40, 140, 40),
-                );
+                p.line_segment([pos2(r.min.x + 3.0, y), pos2(r.max.x - 3.0, y)], Stroke::new(1.0, t.icon_paper_rule));
+                p.rect_filled(Rect::from_min_size(pos2(r.min.x + 3.0, y - 1.0), vec2(3.0, 2.0)), 0.0, t.icon_bullet);
             }
         }
         Glyph::Print | Glyph::PrintDiagram => {
             let body = Rect::from_min_max(pos2(r.min.x, c.y - s * 0.1), pos2(r.max.x, r.max.y - s * 0.12));
             let paper = Rect::from_min_max(pos2(r.min.x + s * 0.2, r.min.y), pos2(r.max.x - s * 0.2, c.y));
-            p.rect_filled(paper, 0.0, Color32::WHITE);
+            p.rect_filled(paper, 0.0, t.icon_paper);
             p.rect_stroke(paper, 0.0, thin, egui::StrokeKind::Inside);
-            p.rect_filled(body, 2.0, if t.is_dark() { Color32::from_rgb(150, 154, 164) } else { t.shadow });
+            p.rect_filled(body, 2.0, t.icon_printer);
             p.rect_stroke(body, 2.0, thin, egui::StrokeKind::Inside);
             if g == Glyph::PrintDiagram {
-                p.circle_filled(paper.center(), s * 0.08, Color32::from_rgb(40, 150, 40));
+                p.circle_filled(paper.center(), s * 0.08, t.icon_print_dot);
             }
         }
         Glyph::Calculator => {
             let body = r.shrink2(vec2(s * 0.15, 0.0));
-            p.rect_filled(body, 1.0, k(Color32::from_rgb(90, 90, 100)));
+            p.rect_filled(body, 1.0, k(t.icon_calculator));
             p.rect_filled(
                 Rect::from_min_size(body.min + vec2(2.0, 2.0), vec2(body.width() - 4.0, s * 0.22)),
                 0.0,
-                Color32::from_rgb(190, 230, 190),
+                t.icon_calc_display,
             );
             for row in 0..3 {
                 for col in 0..3 {
@@ -508,11 +511,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                         body.min.x + 3.5 + col as f32 * (body.width() - 7.0) / 2.0,
                         body.min.y + s * 0.42 + row as f32 * s * 0.2,
                     );
-                    p.rect_filled(
-                        Rect::from_center_size(kc, vec2(2.5, 2.5)),
-                        0.0,
-                        if t.is_dark() { Color32::from_rgb(40, 40, 46) } else { Color32::WHITE },
-                    );
+                    p.rect_filled(Rect::from_center_size(kc, vec2(2.5, 2.5)), 0.0, t.icon_calc_key);
                 }
             }
         }
@@ -520,28 +519,22 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             let top = pos2(c.x, r.min.y);
             p.add(Shape::convex_polygon(
                 vec![top, pos2(r.max.x, c.y + s * 0.1), pos2(r.min.x, c.y + s * 0.1)],
-                k(Color32::from_rgb(40, 140, 50)),
+                k(t.icon_tree),
                 Stroke::new(1.0, ink),
             ));
             p.line_segment([pos2(c.x, c.y + s * 0.1), pos2(c.x, r.max.y - 2.0)], Stroke::new(2.0, ink));
             p.line_segment(
                 [pos2(r.min.x, r.max.y - 1.0), pos2(r.max.x, r.max.y - 1.0)],
-                Stroke::new(2.0, Color32::from_rgb(40, 220, 60)),
+                Stroke::new(2.0, t.icon_grass),
             );
         }
         Glyph::DiagramSettings => {
-            p.rect_filled(r.shrink2(vec2(s * 0.1, 0.0)), 0.0, Color32::WHITE);
+            p.rect_filled(r.shrink2(vec2(s * 0.1, 0.0)), 0.0, t.icon_paper);
             p.rect_stroke(r.shrink2(vec2(s * 0.1, 0.0)), 0.0, thin, egui::StrokeKind::Inside);
-            p.text(
-                c,
-                Align2::CENTER_CENTER,
-                "A",
-                FontId::proportional(s * 0.8),
-                if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink },
-            );
+            p.text(c, Align2::CENTER_CENTER, "A", FontId::proportional(s * 0.8), t.icon_paper_ink);
         }
         Glyph::General => {
-            let grey = k(Color32::from_rgb(110, 110, 120));
+            let grey = k(t.icon_general);
             p.line_segment([pos2(r.min.x + s * 0.25, r.max.y), pos2(r.min.x + s * 0.25, c.y)], Stroke::new(3.0, grey));
             p.circle_stroke(pos2(r.min.x + s * 0.25, c.y - s * 0.15), s * 0.2, Stroke::new(2.0, grey));
             p.line_segment(
@@ -550,11 +543,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             );
         }
         Glyph::Idf => {
-            for (j, col) in
-                [Color32::from_rgb(200, 40, 40), Color32::from_rgb(30, 60, 200), Color32::from_rgb(30, 160, 200)]
-                    .into_iter()
-                    .enumerate()
-            {
+            for (j, col) in t.icon_idf.into_iter().enumerate() {
                 let x = r.min.x + 1.0 + j as f32 * s * 0.3;
                 let b = Rect::from_min_max(pos2(x, r.min.y + s * (0.1 + 0.15 * j as f32)), pos2(x + s * 0.26, r.max.y));
                 p.rect_filled(b, 0.0, k(col));
@@ -566,16 +555,16 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             p.line_segment([pos2(r.min.x, r.max.y), pos2(r.max.x, r.max.y)], Stroke::new(1.0, ink));
         }
         Glyph::Help => {
-            p.rect_filled(r, 0.0, Color32::from_rgb(255, 230, 40));
-            p.text(c, Align2::CENTER_CENTER, "?", FontId::proportional(s * 0.95), Color32::from_rgb(200, 0, 0));
+            p.rect_filled(r, 0.0, t.icon_help);
+            p.text(c, Align2::CENTER_CENTER, "?", FontId::proportional(s * 0.95), t.icon_help_mark);
         }
         Glyph::Messages => {
-            p.rect_filled(r, 0.0, Color32::from_rgb(255, 255, 220));
+            p.rect_filled(r, 0.0, t.icon_messages);
             p.rect_stroke(r, 0.0, thin, egui::StrokeKind::Inside);
-            p.text(c, Align2::CENTER_CENTER, "!", FontId::proportional(s * 0.85), Color32::from_rgb(200, 0, 0));
+            p.text(c, Align2::CENTER_CENTER, "!", FontId::proportional(s * 0.85), t.icon_messages_mark);
         }
         Glyph::Underlay => {
-            p.rect_filled(r, 0.0, Color32::from_rgb(220, 235, 210));
+            p.rect_filled(r, 0.0, t.icon_map);
             p.rect_stroke(r, 0.0, thin, egui::StrokeKind::Inside);
             let pts = vec![
                 pos2(r.min.x + 2.0, r.max.y - 3.0),
@@ -583,7 +572,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 pos2(c.x + 2.0, c.y + 3.0),
                 pos2(r.max.x - 2.0, r.min.y + 4.0),
             ];
-            p.add(Shape::line(pts, Stroke::new(1.2, Color32::from_rgb(120, 90, 40))));
+            p.add(Shape::line(pts, Stroke::new(1.2, t.icon_map_line)));
         }
         Glyph::Calibrate => {
             p.line_segment([pos2(r.min.x, c.y), pos2(r.max.x, c.y)], Stroke::new(1.5, ink));
@@ -602,7 +591,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 pos2(r.max.x - 2.0, r.min.y + 6.0),
                 pos2(r.max.x - 4.0, r.max.y - 1.0),
             ];
-            p.add(Shape::convex_polygon(pts.clone(), t.subcat.0, Stroke::new(1.5, t.subcat.1)));
+            p.add(Shape::convex_polygon(pts.clone(), t.subcat[0], Stroke::new(1.5, t.subcat[1])));
             for q in pts {
                 p.rect_filled(Rect::from_center_size(q, vec2(3.0, 3.0)), 0.0, ink);
             }
@@ -611,35 +600,32 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             let at = |fx: f32, fy: f32| pos2(r.min.x + s * fx, r.min.y + s * fy);
             // Ground line, then the pond's section: sloping sides and a flat bottom, filled
             // with water up to just below the top.
-            let ground = k(Color32::from_rgb(120, 90, 40));
+            let ground = k(t.icon_ground);
             p.line_segment([at(0.0, 0.3), at(1.0, 0.3)], Stroke::new(1.2, ground));
             let water = vec![at(0.08, 0.42), at(0.92, 0.42), at(0.7, 0.86), at(0.3, 0.86)];
-            p.add(Shape::convex_polygon(water, t.pond.0, Stroke::NONE));
+            p.add(Shape::convex_polygon(water, t.pond[0], Stroke::NONE));
             p.add(Shape::line(
                 vec![at(0.02, 0.3), at(0.3, 0.86), at(0.7, 0.86), at(0.98, 0.3)],
-                Stroke::new(1.5, t.pond.1),
+                Stroke::new(1.5, t.pond[1]),
             ));
-            p.line_segment([at(0.08, 0.42), at(0.92, 0.42)], Stroke::new(1.0, t.pond.1));
+            p.line_segment([at(0.08, 0.42), at(0.92, 0.42)], Stroke::new(1.0, t.pond[1]));
             // A depth arrow.
             p.line_segment([at(0.5, 0.06), at(0.5, 0.8)], Stroke::new(1.0, ink));
             p.add(Shape::convex_polygon(vec![at(0.5, 0.86), at(0.42, 0.72), at(0.58, 0.72)], ink, Stroke::NONE));
         }
         Glyph::Measure => {
             let bar = Rect::from_center_size(c, vec2(s * 0.95, s * 0.38));
-            p.rect_filled(bar, 0.0, Color32::from_rgb(250, 215, 120));
+            p.rect_filled(bar, 0.0, t.icon_ruler);
             p.rect_stroke(bar, 0.0, thin, egui::StrokeKind::Inside);
             for j in 0..6 {
                 let x = bar.min.x + 2.0 + j as f32 * (bar.width() - 4.0) / 5.0;
                 let h = if j % 2 == 0 { s * 0.2 } else { s * 0.12 };
-                p.line_segment(
-                    [pos2(x, bar.min.y), pos2(x, bar.min.y + h)],
-                    Stroke::new(1.0, if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink }),
-                );
+                p.line_segment([pos2(x, bar.min.y), pos2(x, bar.min.y + h)], Stroke::new(1.0, t.icon_paper_ink));
             }
         }
         Glyph::TcPath => {
             let at = |fx: f32, fy: f32| pos2(r.min.x + s * fx, r.min.y + s * fy);
-            let blue = k(Color32::from_rgb(30, 90, 200));
+            let blue = k(t.icon_arrow);
             let pts = vec![at(0.05, 0.3), at(0.35, 0.5), at(0.25, 0.8), at(0.9, 0.95)];
             p.add(Shape::line(pts.clone(), Stroke::new(1.6, blue)));
             for q in &pts[..3] {
@@ -649,36 +635,28 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             p.add(Shape::convex_polygon(vec![tip, tip + vec2(-4.5, -3.5), tip + vec2(-3.0, 2.0)], blue, Stroke::NONE));
             // A small clock: Tc is a time.
             let cc = at(0.72, 0.3);
-            p.circle_filled(cc, s * 0.26, Color32::WHITE);
-            p.circle_stroke(
-                cc,
-                s * 0.26,
-                Stroke::new(1.2, if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink }),
-            );
-            p.line_segment([cc, cc + vec2(0.0, -s * 0.17)], Stroke::new(1.2, Color32::from_rgb(20, 20, 20)));
-            p.line_segment([cc, cc + vec2(s * 0.12, 0.0)], Stroke::new(1.2, Color32::from_rgb(20, 20, 20)));
+            p.circle_filled(cc, s * 0.26, t.icon_paper);
+            p.circle_stroke(cc, s * 0.26, Stroke::new(1.2, t.icon_paper_ink));
+            p.line_segment([cc, cc + vec2(0.0, -s * 0.17)], Stroke::new(1.2, t.icon_clock_hands));
+            p.line_segment([cc, cc + vec2(s * 0.12, 0.0)], Stroke::new(1.2, t.icon_clock_hands));
         }
         Glyph::SubArea => {
             let at = |fx: f32, fy: f32| pos2(r.min.x + s * fx, r.min.y + s * fy);
             let outer = vec![at(0.05, 0.2), at(0.6, 0.02), at(0.98, 0.45), at(0.75, 0.98), at(0.1, 0.85)];
-            p.add(Shape::convex_polygon(outer, t.subcat.0, Stroke::new(1.3, t.subcat.1)));
+            p.add(Shape::convex_polygon(outer, t.subcat[0], Stroke::new(1.3, t.subcat[1])));
             let inner = vec![at(0.42, 0.3), at(0.78, 0.42), at(0.62, 0.78), at(0.3, 0.62)];
-            p.add(Shape::convex_polygon(
-                inner,
-                Color32::from_rgb(250, 190, 70),
-                Stroke::new(1.3, Color32::from_rgb(200, 120, 0)),
-            ));
+            p.add(Shape::convex_polygon(inner, t.icon_subarea, Stroke::new(1.3, t.icon_subarea_line)));
         }
         Glyph::PlaceUnderlay => {
             let at = |fx: f32, fy: f32| pos2(r.min.x + s * fx, r.min.y + s * fy);
             let pic = Rect::from_min_max(at(0.0, 0.08), at(0.72, 0.7));
-            p.rect_filled(pic, 0.0, Color32::from_rgb(220, 235, 210));
+            p.rect_filled(pic, 0.0, t.icon_map);
             p.rect_stroke(pic, 0.0, thin, egui::StrokeKind::Inside);
             p.add(Shape::line(
                 vec![at(0.05, 0.62), at(0.3, 0.36), at(0.45, 0.5), at(0.68, 0.24)],
-                Stroke::new(1.2, Color32::from_rgb(120, 90, 40)),
+                Stroke::new(1.2, t.icon_map_line),
             ));
-            let arrow = k(Color32::from_rgb(30, 90, 200));
+            let arrow = k(t.icon_arrow);
             p.line_segment([at(0.55, 0.53), at(0.97, 0.95)], Stroke::new(1.8, arrow));
             p.add(Shape::convex_polygon(vec![at(0.97, 0.95), at(0.67, 0.92), at(0.94, 0.65)], arrow, Stroke::NONE));
         }
@@ -689,11 +667,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 r.min + vec2(s * 0.42, s * 0.62),
                 r.min + vec2(s * 0.75, s * 0.62),
             ];
-            p.add(Shape::convex_polygon(
-                pts,
-                Color32::WHITE,
-                Stroke::new(1.2, if t.is_dark() { Color32::from_rgb(20, 20, 20) } else { ink }),
-            ));
+            p.add(Shape::convex_polygon(pts, t.icon_pointer, Stroke::new(1.2, t.icon_paper_ink)));
         }
         Glyph::Undo | Glyph::Redo => {
             // The arrowhead sits on the left end for Undo (anticlockwise), the right for Redo.
@@ -705,7 +679,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 })
                 .collect();
             let tip = pts[0];
-            let blue = k(Color32::from_rgb(30, 90, 200));
+            let blue = k(t.icon_arrow);
             p.add(Shape::line(pts, Stroke::new(2.0, blue)));
             p.add(Shape::convex_polygon(
                 vec![tip + vec2(0.0, -4.0), tip + vec2(dir * 5.0, 1.0), tip + vec2(-dir * 3.0, 3.0)],
@@ -715,7 +689,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
         }
         Glyph::Open => {
             let back = Rect::from_min_max(pos2(r.min.x, r.min.y + s * 0.2), pos2(r.max.x - s * 0.1, r.max.y - s * 0.1));
-            p.rect_filled(back, 1.0, Color32::from_rgb(230, 190, 80));
+            p.rect_filled(back, 1.0, t.icon_folder);
             p.rect_stroke(back, 1.0, thin, egui::StrokeKind::Inside);
             let front = vec![
                 pos2(r.min.x + s * 0.15, c.y),
@@ -723,19 +697,15 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 pos2(r.max.x - s * 0.15, back.max.y),
                 pos2(r.min.x, back.max.y),
             ];
-            p.add(Shape::convex_polygon(front, Color32::from_rgb(250, 215, 120), thin));
+            p.add(Shape::convex_polygon(front, t.icon_folder_front, thin));
         }
         Glyph::Save => {
-            p.rect_filled(r, 1.0, k(Color32::from_rgb(40, 70, 160)));
-            p.rect_filled(
-                Rect::from_min_size(r.min + vec2(s * 0.2, 1.0), vec2(s * 0.6, s * 0.35)),
-                0.0,
-                Color32::WHITE,
-            );
+            p.rect_filled(r, 1.0, k(t.icon_disk));
+            p.rect_filled(Rect::from_min_size(r.min + vec2(s * 0.2, 1.0), vec2(s * 0.6, s * 0.35)), 0.0, t.icon_paper);
             p.rect_filled(
                 Rect::from_min_size(pos2(r.min.x + s * 0.25, r.max.y - s * 0.38), vec2(s * 0.5, s * 0.36)),
                 0.0,
-                Color32::from_rgb(180, 180, 190),
+                t.icon_disk_shutter,
             );
         }
         Glyph::New => {
@@ -746,7 +716,7 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
                 pos2(r.max.x - s * 0.1, r.max.y),
                 pos2(r.min.x + s * 0.15, r.max.y),
             ];
-            p.add(Shape::convex_polygon(page, Color32::WHITE, thin));
+            p.add(Shape::convex_polygon(page, t.icon_paper, thin));
         }
     }
 }
@@ -755,17 +725,18 @@ pub fn draw_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
 /// the box (so an icon reads as one piece of glass), closed shapes get a translucent body.
 struct Pen<'a> {
     p: &'a Painter,
+    t: &'a Tokens,
     r: Rect,
     w: f32,
 }
 
 impl Pen<'_> {
     fn stroke(&self) -> PathStroke {
-        let r = self.r;
+        let (r, iris) = (self.r, self.t.glass_iris);
         PathStroke::new_uv(self.w, move |_, q| {
             let d = vec2(r.width().max(1.0), r.height().max(1.0));
             let f = (((q.x - r.min.x) / d.x) * 0.55 + ((q.y - r.min.y) / d.y) * 0.45).clamp(0.0, 1.0);
-            glass::iris(0.05 + f * 0.8)
+            glass::iris(&iris, 0.05 + f * 0.8)
         })
     }
     /// Strokes `pts` as a lit glass tube: a drop shadow below, the iridescent body, and a thin
@@ -803,11 +774,12 @@ impl Pen<'_> {
         glass::gradient_fill(
             self.p,
             &under,
-            glass::alpha(Color32::from_rgb(40, 30, 90), 0.55),
+            glass::alpha(self.t.glass_icon_under, 0.55),
             glass::alpha(Color32::BLACK, 0.6),
         );
         // An opaque base under the translucent face, so nothing below shows through it.
-        glass::gradient_fill(self.p, &pts, Color32::from_rgb(22, 24, 40), Color32::from_rgb(12, 13, 24));
+        let [top, bottom] = self.t.glass_icon_base;
+        glass::gradient_fill(self.p, &pts, top, bottom);
         glass::gradient_fill(self.p, &pts, white(0.30), white(0.05));
         self.tube_body(pts, true);
     }
@@ -830,7 +802,7 @@ impl Pen<'_> {
             self.p,
             c,
             rad.max(1.2),
-            glass::iris(((c.x - self.r.min.x) / self.r.width().max(1.0)).clamp(0.0, 1.0)),
+            glass::iris(&self.t.glass_iris, ((c.x - self.r.min.x) / self.r.width().max(1.0)).clamp(0.0, 1.0)),
         );
     }
     /// A white specular glint.
@@ -848,7 +820,7 @@ fn arc(c: Pos2, r: f32, a0: f32, a1: f32, n: usize) -> Vec<Pos2> {
 pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
     let s = r.width().min(r.height());
     let r = Rect::from_center_size(r.center(), vec2(s, s));
-    let pen = Pen { p, r, w: (s * 0.085).clamp(1.3, 2.2) };
+    let pen = Pen { p, t, r, w: (s * 0.085).clamp(1.3, 2.2) };
     let c = r.center();
     let at = |fx: f32, fy: f32| pos2(r.min.x + s * fx, r.min.y + s * fy);
     match g {
@@ -985,8 +957,8 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             glass::gradient_fill(
                 p,
                 &inner,
-                glass::alpha(Color32::from_rgb(245, 158, 11), 0.6),
-                glass::alpha(Color32::from_rgb(245, 158, 11), 0.35),
+                glass::alpha(t.glass_icon_amber, 0.6),
+                glass::alpha(t.glass_icon_amber, 0.35),
             );
             pen.outline(inner);
         }
@@ -1004,7 +976,7 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             // The second arc shares both tips with the first; leave them out.
             leaf.extend(arc(at(0.2, 0.12), s * 0.68, 0.0, 0.5 * pi, 10).into_iter().skip(1).take(9));
             // An evenly green-tinted glass body with a sheen at the top.
-            glass::gradient_fill(p, &leaf, glass::alpha(t.subcat.1, 0.55), glass::alpha(t.subcat.1, 0.4));
+            glass::gradient_fill(p, &leaf, glass::alpha(t.subcat[1], 0.55), glass::alpha(t.subcat[1], 0.4));
             glass::gradient_fill(p, &leaf, white(0.22), white(0.0));
             pen.outline(leaf);
             pen.seg(at(0.2, 0.8), at(0.7, 0.3));
@@ -1045,7 +1017,7 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             path.push(at(0.5, 0.55));
             pen.line(path);
             p.circle_filled(at(0.5, 0.75) + vec2(0.3, 0.9), s * 0.05, glass::alpha(Color32::BLACK, 0.5));
-            p.circle_filled(at(0.5, 0.75), s * 0.05, glass::iris(0.6));
+            p.circle_filled(at(0.5, 0.75), s * 0.05, glass::iris(&t.glass_iris, 0.6));
         }
         Glyph::Messages => {
             // The speech bubble from the glass references, with an exclamation mark.
@@ -1070,14 +1042,14 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
         }
         Glyph::Trace => {
             let pts = vec![at(0.12, 0.7), at(0.24, 0.16), at(0.84, 0.3), at(0.74, 0.88)];
-            glass::gradient_fill(p, &pts, glass::alpha(t.subcat.1, 0.3), white(0.03));
+            glass::gradient_fill(p, &pts, glass::alpha(t.subcat[1], 0.3), white(0.03));
             pen.outline(pts.clone());
             for q in pts {
                 p.rect_filled(Rect::from_center_size(q, vec2(s * 0.14, s * 0.14)), 1.5, t.face);
                 p.rect_stroke(
                     Rect::from_center_size(q, vec2(s * 0.14, s * 0.14)),
                     1.5,
-                    Stroke::new(1.0, IRIS[0]),
+                    Stroke::new(1.0, t.glass_iris[0]),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -1086,7 +1058,7 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             // A pond in section: a glass basin with blue-tinted water, and a depth arrow.
             pen.seg(at(0.02, 0.3), at(0.98, 0.3));
             let water = vec![at(0.1, 0.42), at(0.9, 0.42), at(0.7, 0.84), at(0.3, 0.84)];
-            glass::gradient_fill(p, &water, glass::alpha(t.pond.1, 0.6), glass::alpha(t.pond.1, 0.3));
+            glass::gradient_fill(p, &water, glass::alpha(t.pond[1], 0.6), glass::alpha(t.pond[1], 0.3));
             pen.line(vec![at(0.04, 0.3), at(0.3, 0.86), at(0.7, 0.86), at(0.96, 0.3)]);
             pen.seg(at(0.5, 0.06), at(0.5, 0.7));
             pen.line(vec![at(0.4, 0.6), at(0.5, 0.72), at(0.6, 0.6)]);
@@ -1129,12 +1101,12 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::ThemeKind;
+    use crate::theme::library::builtin;
 
     #[test]
     fn dark_ink_is_lifted_only_on_dark_themes() {
-        let classic = Tokens::for_kind(ThemeKind::Classic);
-        let dark = Tokens::for_kind(ThemeKind::ModernDark);
+        let classic = builtin("classic").unwrap();
+        let dark = builtin("modern-dark").unwrap();
         let navy = Color32::from_rgb(30, 90, 200);
         assert_eq!(ink(&classic, navy), navy);
         assert!(luminance(ink(&dark, navy)) >= 0.3);

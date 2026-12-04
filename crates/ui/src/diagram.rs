@@ -381,7 +381,7 @@ pub fn show(
                     || (!calibrate
                         && (resp.double_clicked() || ui.input(|i| i.key_pressed(Key::Enter)))
                         && points.len() >= 2);
-                draw_polyline(&painter, doc, canvas, points, world_ptr, false, Color32::from_rgb(220, 30, 30));
+                draw_polyline(&painter, doc, canvas, points, world_ptr, false, t.measure_line);
                 if finish {
                     finished = Some(if georef {
                         CanvasAction::Georef(points[0], points[1])
@@ -426,7 +426,7 @@ pub fn show(
             // Corners snap to other outlines' corners, so neighbouring subcatchments can share them.
             let cursor = world_ptr.map(|w| snap_to_drawings(doc, canvas, w, None, None));
             let close = closing(ui, doc, canvas, &resp, points, cursor) && points.len() >= 3;
-            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, t.subcat.1);
+            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, t.subcat[1]);
             if close {
                 actions.push(CanvasAction::Traced(*node, points.clone()));
                 *tool = Tool::Select;
@@ -435,7 +435,7 @@ pub fn show(
         Tool::Pond { points } => {
             let cursor = world_ptr.map(|w| snap_to_drawings(doc, canvas, w, None, None));
             let close = closing(ui, doc, canvas, &resp, points, cursor) && points.len() >= 3;
-            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, t.pond.1);
+            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, t.pond[1]);
             if close {
                 actions.push(CanvasAction::PondTraced(points.clone()));
                 *tool = Tool::Select;
@@ -444,7 +444,7 @@ pub fn show(
         Tool::Aoi { points } => {
             let cursor = world_ptr.map(|w| snap_to_drawings(doc, canvas, w, None, None));
             let close = closing(ui, doc, canvas, &resp, points, cursor) && points.len() >= 3;
-            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, AOI_COLOR);
+            draw_polyline(&painter, doc, canvas, points, if close { None } else { cursor }, true, t.aoi);
             if close {
                 actions.push(CanvasAction::AoiTraced(points.clone()));
                 *tool = Tool::Select;
@@ -610,17 +610,7 @@ fn closing(ui: &Ui, doc: &Doc, canvas: Rect, resp: &Response, points: &mut Vec<P
 
 /// The colour of the drawn sub-area in Area row `i` (the remainder uses the subcatchment colour).
 pub fn subarea_color(i: usize, t: &Tokens) -> Color32 {
-    const PALETTE: [Color32; 8] = [
-        Color32::from_rgb(245, 158, 11),
-        Color32::from_rgb(59, 130, 246),
-        Color32::from_rgb(168, 85, 247),
-        Color32::from_rgb(236, 72, 153),
-        Color32::from_rgb(20, 184, 166),
-        Color32::from_rgb(132, 204, 22),
-        Color32::from_rgb(249, 115, 22),
-        Color32::from_rgb(14, 165, 233),
-    ];
-    icons::ink(t, PALETTE[i % PALETTE.len()])
+    icons::ink(t, t.subarea[i % t.subarea.len()])
 }
 
 /// The drawn sub-area outlines of subcatchment `id`, except row `skip`.
@@ -942,9 +932,6 @@ fn draw_underlay(p: &egui::Painter, doc: &Doc, canvas: Rect) {
     p.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
 }
 
-/// Outline colour of the soil survey's area of interest.
-pub const AOI_COLOR: Color32 = Color32::from_rgb(200, 40, 160);
-
 /// Map colour of a hydrologic soil group (green A to red D; grey when unrated).
 pub fn hsg_color(g: Option<wavestorm_core::cn::Hsg>) -> Color32 {
     let (r, gr, b) = wavestorm_core::soils::group_rgb(g);
@@ -1015,7 +1002,7 @@ fn draw_soils(p: &egui::Painter, doc: &Doc, canvas: Rect, t: &Tokens) {
         if let Some(f) = s.first().copied() {
             s.push(f);
         }
-        p.extend(Shape::dashed_line(&s, Stroke::new(2.0, AOI_COLOR), 8.0, 5.0));
+        p.extend(Shape::dashed_line(&s, Stroke::new(2.0, t.aoi), 8.0, 5.0));
     };
     if let (Some(layer), Some(map)) = (&doc.soil_layer, &doc.project.soils)
         && map.visible
@@ -1045,7 +1032,7 @@ fn draw_soils(p: &egui::Painter, doc: &Doc, canvas: Rect, t: &Tokens) {
                 continue;
             }
             let at = to_screen(&doc.view, canvas, wp(at));
-            let ink = if t.is_dark() { Color32::WHITE } else { Color32::from_rgb(40, 40, 40) };
+            let ink = t.soil_label;
             p.text(at, Align2::CENTER_CENTER, &s.label, FontId::proportional(11.0), ink);
         }
         dashed(&layer.aoi);
@@ -1086,7 +1073,7 @@ fn draw_outlines(p: &egui::Painter, doc: &Doc, canvas: Rect, t: &Tokens) {
         let sel = doc.is_selected(n.id);
         let a = |c: Color32, k: u8| Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), k);
         // Ponds drawn with the pond estimator show their footprint in the pond colour.
-        let edge = if matches!(n.data, NodeData::Pond(_)) { t.pond.1 } else { t.subcat.1 };
+        let edge = if matches!(n.data, NodeData::Pond(_)) { t.pond[1] } else { t.subcat[1] };
         fill_polygon(p, doc, canvas, o, a(edge, if sel { 60 } else { 34 }));
         if let NodeData::Subcat(sc) = &n.data {
             for (i, area) in sc.areas.iter().enumerate() {
@@ -1127,20 +1114,8 @@ fn draw_outlines(p: &egui::Painter, doc: &Doc, canvas: Rect, t: &Tokens) {
                     continue;
                 }
                 let at = to_screen(&doc.view, canvas, wp(at));
-                p.text(
-                    at + vec2(0.8, 0.8),
-                    Align2::CENTER_CENTER,
-                    &label,
-                    font.clone(),
-                    if t.is_dark() { Color32::BLACK } else { Color32::WHITE },
-                );
-                p.text(
-                    at,
-                    Align2::CENTER_CENTER,
-                    label,
-                    font,
-                    if t.is_dark() { Color32::WHITE } else { icons::ink(t, Color32::from_rgb(20, 20, 20)) },
-                );
+                p.text(at + vec2(0.8, 0.8), Align2::CENTER_CENTER, &label, font.clone(), t.label_halo);
+                p.text(at, Align2::CENTER_CENTER, label, font, t.cn_label);
             }
         }
         p.add(Shape::closed_line(pts, Stroke::new(if sel { 2.5 } else { 1.5 }, edge)));
@@ -1446,11 +1421,11 @@ fn draw_nodes(p: &egui::Painter, doc: &Doc, canvas: Rect, it: &Interaction, t: &
 pub fn flow_color(f: wavestorm_core::tc::PathFlow, t: &Tokens) -> Color32 {
     use wavestorm_core::tc::PathFlow;
     match f {
-        PathFlow::Sheet => t.subcat.1,
-        PathFlow::Shallow => t.reach.1,
-        PathFlow::Channel => t.pond.1,
-        PathFlow::Pipe => icons::ink(t, Color32::from_rgb(140, 70, 210)),
-        PathFlow::Lake => icons::ink(t, Color32::from_rgb(0, 150, 160)),
+        PathFlow::Sheet => t.subcat[1],
+        PathFlow::Shallow => t.reach[1],
+        PathFlow::Channel => t.pond[1],
+        PathFlow::Pipe => icons::ink(t, t.flow_pipe),
+        PathFlow::Lake => icons::ink(t, t.flow_lake),
     }
 }
 
@@ -1496,13 +1471,7 @@ fn draw_tc_path(
         p.circle_stroke(*q, 3.5, stroke);
         let at = *q + vec2(6.0, -6.0);
         let font = FontId::proportional(12.5);
-        p.text(
-            at + vec2(1.0, 1.0),
-            Align2::LEFT_BOTTOM,
-            label,
-            font.clone(),
-            if t.is_dark() { Color32::BLACK } else { Color32::WHITE },
-        );
+        p.text(at + vec2(1.0, 1.0), Align2::LEFT_BOTTOM, label, font.clone(), t.label_halo);
         p.text(at, Align2::LEFT_BOTTOM, label, font, color);
     }
     if let [.., a, b] = s.as_slice()
@@ -1595,7 +1564,7 @@ fn shape_handle_at(doc: &Doc, canvas: Rect, p: Pos2) -> Option<Handle> {
 /// The colour of a drawn shape of node `n`.
 fn shape_color(s: ShapeRef, t: &Tokens) -> Color32 {
     match s {
-        ShapeRef::Outline => t.subcat.1,
+        ShapeRef::Outline => t.subcat[1],
         ShapeRef::SubArea(i) => subarea_color(i, t),
         ShapeRef::TcPath => t.hint,
     }
@@ -1841,7 +1810,7 @@ fn select_tool(
         let (a, b2) = (it.rubber.map(|r| r.0).unwrap_or(p), p);
         let r = Rect::from_two_pos(a, b2);
         let t = Tokens::get(ui.ctx());
-        let edge = if t.is_dark() { t.hint } else { Color32::from_rgb(10, 36, 106) };
+        let edge = t.rubber_band;
         ui.painter().rect(
             r,
             if t.glass { 4.0 } else { 0.0 },

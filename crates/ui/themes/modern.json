@@ -1,0 +1,31 @@
+{
+  "format": "wavestorm-theme/1",
+  "id": "modern",
+  "name": "Modern Light",
+  "extends": "classic",
+  "description": "The classic layout, flat: light grey faces, rounded corners, soft shadows, blue selection.",
+  "author": "WAVEStorm",
+  "shape": {
+    "bevel": false,
+    "radius": 4,
+    "window_radius": 4,
+    "menu_radius": 4,
+    "window_shadow": { "blur": 8 },
+    "popup_shadow": { "blur": 8 }
+  },
+  "colors": {
+    "face": "#f0f1f4",
+    "light": "#fcfcfd",
+    "shadow": "#c8cbd2",
+    "dark": "#aaaeb8",
+    "text_dim": "#5a5e68",
+    "text_disabled": "#a0a4ac",
+    "select": "#3584e4",
+    "caption": "#f0f1f4",
+    "caption_end": "#f0f1f4",
+    "caption_text": "#1e1e22",
+    "chart_bg": "#fafafc",
+    "chart_title": "#1e3c8c",
+    "widget_hover_fill": "@light"
+  }
+}

@@ -104,6 +104,12 @@ and it lets you build the model by drawing on a real, scaled map of the site.
   Glass** is a dark theme with its own modernised layout (a single header bar, glass rails, a
   floating tool dock), where panels are raised glass slabs, fields and the diagram are sunken
   wells, nodes are cut glass and routing arrows are lit glass tubes.
+- Themes are files you can make and share. A theme is a small JSON file that names the theme
+  it builds on and sets only what it changes (colours, corners, shadows, spacing, font sizes);
+  the built-in themes are such files too. Add one with View > Theme > Import Theme... (a
+  `.json` file, or a `.zip` of several), export any theme from Settings > General to share it
+  or start your own, and on the desktop edit them in the themes folder and reload. See
+  [docs/themes.md](docs/themes.md) for the format and every colour key.
 
 ### Familiar features
 

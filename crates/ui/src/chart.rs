@@ -237,17 +237,14 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
     for (v, label) in spec.marks {
         if *v >= y0 && *v <= y1 {
             let py = sy(*v);
-            p.line_segment(
-                [pos2(plot.min.x, py), pos2(plot.max.x, py)],
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 60, 160)),
-            );
+            p.line_segment([pos2(plot.min.x, py), pos2(plot.max.x, py)], Stroke::new(1.0, t.chart_mark));
             // Labels at the same height are spread to the right.
             let x = stacked
                 .iter()
                 .filter(|(y, _)| (*y - py).abs() < 12.0)
                 .map(|(_, x)| *x)
                 .fold(plot.min.x + 4.0, f32::max);
-            let mark_text = if t.is_dark() { t.error } else { Color32::from_rgb(160, 30, 30) };
+            let mark_text = t.chart_mark_text;
             let g = p.layout_no_wrap(label.clone(), font.clone(), mark_text);
             let w = g.size().x;
             p.galley(pos2(x, py - 2.0 - g.size().y), g, mark_text);
@@ -392,8 +389,7 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
 
     // Peak labels, nudged apart vertically. Light themes use the classic yellow tag; dark
     // themes a dark tag edged in the series colour.
-    let (tag_fill, tag_text) =
-        if t.is_dark() { (t.chart_bg, t.text) } else { (Color32::from_rgb(255, 255, 220), Color32::BLACK) };
+    let (tag_fill, tag_text) = (t.peak_tag, t.peak_tag_text);
     let mut placed: Vec<Rect> = Vec::new();
     for (at, label, color) in peak_boxes {
         let g = p.layout_no_wrap(label.clone(), FontId::proportional(11.5), tag_text);
@@ -424,8 +420,7 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
         let lx = rect.max.x - legend_w + 4.0;
         let mut ly = top + 4.0;
         let lr = Rect::from_min_size(pos2(lx, ly), vec2(legend_w - 10.0, 4.0 + 15.0 * spec.series.len() as f32));
-        let (fill, ink, edge) =
-            if t.is_dark() { (t.chart_plot, t.text, t.shadow) } else { (Color32::WHITE, Color32::BLACK, t.dark) };
+        let (fill, ink, edge) = (t.legend, t.legend_text, t.legend_line);
         let radius = if t.glass { 6.0 } else { 0.0 };
         p.rect_filled(lr, radius, fill);
         p.rect_stroke(lr, radius, Stroke::new(1.0, edge), egui::StrokeKind::Inside);

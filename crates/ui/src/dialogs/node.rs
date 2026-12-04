@@ -732,7 +732,7 @@ fn subcat_tab(ui: &mut Ui, st: &mut EditState, u: &Units, tab: &str, doc: &Doc, 
                     // Rows split by soil group share their drawing's colour.
                     Some(crate::diagram::subarea_color(wavestorm_core::drawing::shape_row(sc, i), &t))
                 } else if a.remainder && drawn {
-                    Some(t.subcat.1)
+                    Some(t.subcat[1])
                 } else {
                     None
                 }
@@ -1384,7 +1384,7 @@ fn sketch_section(ui: &mut Ui, section: &Section) {
     let (rect, _) = ui.allocate_exact_size(vec2(220.0, 90.0), egui::Sense::hover());
     // Pipes are shown full (as before); channels as an outline only.
     let depth = matches!(section, Section::Pipe { .. }).then(|| section.full_depth());
-    crate::section_view::draw(ui.painter(), rect, section, depth, t.text, egui::Color32::from_rgb(0, 230, 240), 2.0);
+    crate::section_view::draw(ui.painter(), rect, section, depth, t.text, t.channel_water, 2.0);
 }
 
 // ------------------------------------------------------------------ reach

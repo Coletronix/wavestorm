@@ -315,12 +315,33 @@ Keep this section updated at the end of every session.
   themes mirror the lightness of dark ink (`lighten_dark`). `cargo run -p wavestorm-ui
   --example logo_png` writes `logo.png`/`logo-dark.png` (640 px) for the README `<picture>` and
   the web loading screen; re-run it after replacing the JPG.
+- Themes are files (2026-12-03, user request: themes decoupled from the code, importable and
+  shareable, every existing look unchanged). `ui::theme` (`theme/mod.rs`) declares `Tokens`
+  through the `tokens!` macro: every colour field is a theme key (the field name), listed in
+  `COLOR_KEYS`; **never hard-code a colour in drawing code** — add a token, set it in
+  `crates/ui/themes/classic.json` (the root: it sets every key) and in any built-in theme that
+  differs, and list it in `docs/themes.md` (`keys_are_unique_and_documented` checks). Only
+  lighting of the glass renderer (white sheens, black shadows, `lerp` toward white/black) stays
+  in code. Format `wavestorm-theme/1` (`theme/file.rs`): `extends` chain (default `classic`,
+  depth ≤ 16, cycles refused), sections `shape`/`spacing`/`text` deep-merged, `colors` as
+  `#rgb`/`#rrggbb`/`#rrggbbaa` or `@key`/`@key[i]` references (resolved after merging) with
+  an optional `*fade` (`gamma_multiply`); unknown colour keys are ignored for forward
+  compatibility. Built-ins (`theme/library.rs`, `include_str!`): classic → modern → modern-dark
+  → glass. User themes: `store` keys `themes/<name>` (desktop: `~/.config/wavestorm/themes/*.json`,
+  editable, Reload / Open Folder in Settings > General; browser: IndexedDB); import a `.json` or
+  a `.zip` (own reader, stored + deflate via `miniz_oxide`), Export folds user parents in.
+  `Prefs::theme` is the theme id (old `"ModernDark"`-style names still read). A theme that
+  can't resolve falls back to Classic with a status message (`WaveStormApp::style`, restyled
+  when `library::generation` changes). Verified with byte-identical `snapshot` renders of 72
+  scenes × 4 themes before/after; only General Settings changed (theme buttons). Known: the old
+  per-theme `series` values were never drawn (charts used one palette); they now are the
+  palette, so the dark themes' 6th series (discarded, purple) is 2.8:1 on Modern Dark.
 - Themes (2026-10-23, user request). Classic / Modern Light / Modern Dark keep the reference
   layout; leave them visually unchanged apart from contrast fixes. Modern Dark contrast is
   guarded by `theme::tests::dark_themes_keep_readable_contrast` (text ≥ 4.5:1, graphics ≥ 3:1);
-  hard-coded glyph/sketch inks go through `icons::ink` (lifted on dark themes only), and
-  light-only surfaces (Messages, legends, peak tags, Chamber Wizard) use tokens.
-  **Iridescent Glass** (`ThemeKind::Glass`, `Tokens::glass`) is the "fun", modernised theme
+  glyph/sketch inks go through `icons::ink` (lifted on dark themes only), and light-only
+  surfaces (Messages, legends, peak tags, Chamber Wizard) use tokens.
+  **Iridescent Glass** (`themes/glass.json`, `"style": "glass"` → `Tokens::glass`) is the "fun", modernised theme
   after the user's 3-D glass icon reference; research and sources in gitignored
   `reference_images/research/glass/NOTES.md`. User direction: everything a bit 3-D, not just
   raised. `ui::glass` paints it: `surface` (raised slab: drop shadow, visible thickness with

@@ -1,7 +1,7 @@
 //! Storm, unit hydrograph and IDF viewers: Depth/Intensity radios, time increment, graph and
 //! table tabs, and a tree of curves grouped by name prefix.
 
-use super::{COLORS, data_table};
+use super::data_table;
 use crate::chart::{self, ChartSpec, ChartView, Series};
 use crate::doc::Doc;
 use crate::widgets;
@@ -146,7 +146,7 @@ struct Built {
 }
 
 /// Evaluates every checked curve at `xs`, or on a fine grid when `xs` is empty.
-fn build(doc: &Doc, st: &CurveState, table_xs: Option<&dyn Fn(f64) -> Vec<f64>>) -> Built {
+fn build(doc: &Doc, st: &CurveState, table_xs: Option<&dyn Fn(f64) -> Vec<f64>>, colors: [egui::Color32; 6]) -> Built {
     let u = &doc.project.units;
     let mut series = Vec::new();
     let mut description = Vec::new();
@@ -189,7 +189,7 @@ fn build(doc: &Doc, st: &CurveState, table_xs: Option<&dyn Fn(f64) -> Vec<f64>>)
                     }
                     for (label, scale) in scales {
                         let ys = xs.iter().map(|x| storm_value(&s, *x, st.intensity, h, scale)).collect();
-                        let color = COLORS[(series.len() + 2) % COLORS.len()];
+                        let color = colors[(series.len() + 2) % colors.len()];
                         series.push(Series { name: label, color, x: xs.clone(), y: ys, peak_label: None });
                     }
                 }
@@ -220,7 +220,7 @@ fn build(doc: &Doc, st: &CurveState, table_xs: Option<&dyn Fn(f64) -> Vec<f64>>)
                     }
                     series.push(Series {
                         name: name.clone(),
-                        color: COLORS[(i + 2) % COLORS.len()],
+                        color: colors[(i + 2) % colors.len()],
                         x: xs,
                         y: ys,
                         peak_label: None,
@@ -244,7 +244,7 @@ fn build(doc: &Doc, st: &CurveState, table_xs: Option<&dyn Fn(f64) -> Vec<f64>>)
                     if ys.iter().any(|y| *y > 0.0) {
                         series.push(Series {
                             name: name.clone(),
-                            color: COLORS[(i + 3) % COLORS.len()],
+                            color: colors[(i + 3) % colors.len()],
                             x: xs,
                             y: ys,
                             peak_label: None,
@@ -270,7 +270,8 @@ fn table(doc: &Doc, st: &CurveState) -> (Vec<String>, Vec<Vec<f64>>) {
         let n = ((end / inc).ceil() as usize).min(5000);
         (0..=n).map(|k| k as f64 * inc).collect()
     };
-    let built = build(doc, st, Some(&steps));
+    // Tables show no colours.
+    let built = build(doc, st, Some(&steps), [egui::Color32::TRANSPARENT; 6]);
     let unit = match st.kind {
         CurveKind::Storm => "hours",
         CurveKind::Uh => "Tp",
@@ -360,7 +361,7 @@ pub fn show_curves(ctx: &egui::Context, doc: &mut Doc, st: &mut CurveState, acti
         ctx,
         |ui| {
             // Header: radios, time increment, description of the first checked curve.
-            let built_desc = build(doc, st, None).description;
+            let built_desc = build(doc, st, None, crate::theme::Tokens::get(ui.ctx()).series).description;
             ui.horizontal_top(|ui| {
                 if st.kind != CurveKind::Idf {
                     ui.vertical(|ui| {
@@ -430,7 +431,7 @@ pub fn show_curves(ctx: &egui::Context, doc: &mut Doc, st: &mut CurveState, acti
                             let _ = data_table(ui, &heads, &cols, size.y, false);
                         }
                     } else {
-                        let b = build(doc, st, None);
+                        let b = build(doc, st, None, crate::theme::Tokens::get(ui.ctx()).series);
                         let spec = ChartSpec {
                             title: &b.title,
                             subtitle: "",
