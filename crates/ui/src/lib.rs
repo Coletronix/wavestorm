@@ -2979,7 +2979,7 @@ impl WaveStormApp {
                             self.cmd_button(ui, c);
                         }
                         let y = ui.cursor().min.y + 6.0;
-                        glass::groove(ui.painter(), pos2(rect.min.x + 10.0, y), pos2(rect.max.x - 10.0, y));
+                        glass::groove(ui.painter(), pos2(rect.min.x + 10.0, y), pos2(rect.max.x - 10.0, y), t);
                         ui.add_space(12.0);
                         for c in [Cmd::Notes, Cmd::Messages, Cmd::Print] {
                             self.cmd_button(ui, c);
@@ -3003,7 +3003,7 @@ impl WaveStormApp {
                 );
                 let actions = self.canvas(ui, ctx, full, full, vbar, hbar);
                 // The diagram is a recess in the glass: inner shadow, lit lip, iridescent rim.
-                glass::recess(ui.painter(), full, 16.0);
+                glass::recess(ui.painter(), full, 16.0, t);
                 ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::closed_line(
                     glass::rounded(full.expand(1.0), 17.0),
                     glass::iris_stroke(&t.glass_iris, 1.0, 0.3),
@@ -3075,7 +3075,7 @@ impl WaveStormApp {
             left.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
         self.menu_bar(&mut menus);
         let (r, _) = left.allocate_exact_size(vec2(14.0, 28.0), Sense::hover());
-        glass::groove(left.painter(), pos2(r.center().x, r.min.y + 4.0), pos2(r.center().x, r.max.y - 4.0));
+        glass::groove(left.painter(), pos2(r.center().x, r.min.y + 4.0), pos2(r.center().x, r.max.y - 4.0), &t);
         // The tabs as `project_tabs` lays them out (label at 12.5 pt + 24 px, 4 px apart).
         let tab_font = FontId::proportional(12.5);
         let needed: f32 = self
@@ -3170,14 +3170,14 @@ impl WaveStormApp {
         for (i, group) in groups.iter().enumerate() {
             if i > 0 {
                 let (r, _) = child.allocate_exact_size(vec2(11.0, 26.0), Sense::hover());
-                glass::groove(child.painter(), pos2(r.center().x, r.min.y), pos2(r.center().x, r.max.y));
+                glass::groove(child.painter(), pos2(r.center().x, r.min.y), pos2(r.center().x, r.max.y), t);
             }
             for c in group.iter() {
                 self.cmd_button(child, *c);
                 if *c == Cmd::ZoomIn {
                     let zoom = self.doc().view.zoom;
                     let (r, resp) = child.allocate_exact_size(vec2(zoom_w, 24.0), Sense::click());
-                    glass::well(child.painter(), r, 8.0, if resp.hovered() { t.light } else { t.field });
+                    glass::well(child.painter(), r, 8.0, if resp.hovered() { t.light } else { t.field }, t);
                     child.painter().text(
                         r.center(),
                         Align2::CENTER_CENTER,
@@ -3240,7 +3240,7 @@ impl WaveStormApp {
                     &t,
                 );
                 glass::glow(p, pos2(r.min.x + 11.0, r.center().y), 8.0, glass::alpha(dot, 0.5));
-                glass::bead(p, pos2(r.min.x + 11.0, r.center().y), 3.5, dot);
+                glass::bead(p, pos2(r.min.x + 11.0, r.center().y), 3.5, dot, &t);
                 p.text(pos2(r.min.x + 20.0, r.center().y), Align2::LEFT_CENTER, text, font.clone(), t.text);
                 open_messages = resp.on_hover_text("Show calculation messages").clicked();
                 ui.label(egui::RichText::new(format!("{count} nodes")).font(font.clone()).color(t.text_dim));

@@ -11,11 +11,11 @@ pub fn header_cell(p: &egui::Painter, rect: Rect, t: &Tokens) {
         p.rect_filled(rect, 0.0, t.light.gamma_multiply(0.7));
         p.line_segment(
             [rect.left_bottom() - vec2(0.0, 0.5), rect.right_bottom() - vec2(0.0, 0.5)],
-            Stroke::new(1.0, crate::theme::white(0.06)),
+            Stroke::new(1.0, t.sheen(0.06)),
         );
         p.line_segment(
             [rect.right_top() - vec2(0.5, 0.0), rect.right_bottom() - vec2(0.5, 0.0)],
-            Stroke::new(1.0, crate::theme::white(0.05)),
+            Stroke::new(1.0, t.sheen(0.05)),
         );
     } else {
         p.rect_filled(rect, 0.0, t.face);
@@ -46,7 +46,7 @@ pub fn bevel(p: &egui::Painter, rect: Rect, raised: bool, t: &Tokens) {
 /// A sunken field background (text boxes, lists, the diagram).
 pub fn sunken(p: &egui::Painter, rect: Rect, fill: Color32, t: &Tokens) {
     if t.glass {
-        crate::glass::well(p, rect, t.radius as f32, fill);
+        crate::glass::well(p, rect, t.radius as f32, fill, t);
         return;
     }
     p.rect_filled(rect, t.radius as f32, fill);
@@ -522,7 +522,7 @@ pub fn num_box(ui: &mut Ui, id: Id, value: &mut f64, decimals: usize, width: f32
                     p.rect_filled(
                         r.shrink(0.5),
                         4.0,
-                        crate::theme::white(if resp.is_pointer_button_down_on() { 0.2 } else { 0.1 }),
+                        t.sheen(if resp.is_pointer_button_down_on() { 0.2 } else { 0.1 }),
                     );
                 }
             } else {
@@ -644,7 +644,7 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         if *on {
             crate::glass::surface(p, b, 4.0, crate::glass::Surface::Selected, &t);
         } else {
-            crate::glass::well(p, b, 4.0, t.field);
+            crate::glass::well(p, b, 4.0, t.field, &t);
             if resp.hovered() {
                 p.rect_stroke(b, 4.0, Stroke::new(1.0, t.glass_iris[2]), StrokeKind::Inside);
             }
@@ -671,13 +671,13 @@ pub fn radio(ui: &mut Ui, selected: bool, label: &str) -> Response {
     let c = rect.left_center() + vec2(6.5, 0.0);
     if t.glass {
         // A sunken socket; selected holds a glowing glass bead.
-        crate::glass::socket(p, c, 6.5, t.field);
+        crate::glass::socket(p, c, 6.5, t.field, &t);
         if resp.hovered() && !selected {
             p.circle_stroke(c, 6.5, Stroke::new(1.0, t.glass_iris[1]));
         }
         if selected {
             crate::glass::glow(p, c, 10.0, crate::glass::alpha(t.glass_iris[2], 0.35));
-            crate::glass::bead(p, c, 4.0, t.glass_iris[0]);
+            crate::glass::bead(p, c, 4.0, t.glass_iris[0], &t);
         }
     } else {
         p.circle_filled(c, 6.0, t.field);
@@ -714,8 +714,8 @@ pub fn group<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
             path.push(pos2(gap.0, r.min.y));
             // An engraved groove: a shadowed line with a lit edge just below/right of it.
             let lit: Vec<Pos2> = path.iter().map(|q| *q + vec2(0.8, 0.8)).collect();
-            p.add(egui::Shape::line(lit, Stroke::new(1.0, crate::theme::white(0.10))));
-            p.add(egui::Shape::line(path, Stroke::new(1.0, crate::glass::alpha(Color32::BLACK, 0.55))));
+            p.add(egui::Shape::line(lit, Stroke::new(1.0, t.sheen(0.10))));
+            p.add(egui::Shape::line(path, Stroke::new(1.0, t.shade(0.55))));
         }
         p.text(pos2(gap.0 + 2.0, r.min.y), Align2::LEFT_CENTER, title, font, t.text_dim);
         return inner.inner;
@@ -762,7 +762,7 @@ pub fn tabs(ui: &mut Ui, names: &[&str], selected: &mut usize) -> bool {
         // A segmented control: one track, the selected segment lit.
         if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
             let track = Rect::from_min_max(first.min, last.max).expand(1.0);
-            crate::glass::well(&p, track, 9.0, t.field);
+            crate::glass::well(&p, track, 9.0, t.field, &t);
         }
         for (i, (r, name)) in rects.iter().zip(names).enumerate() {
             let resp = ui.interact(*r, ui.id().with(("tab", i)), Sense::click());
@@ -810,7 +810,7 @@ pub fn pill_tab(p: &egui::Painter, r: Rect, on: bool, hovered: bool, label: &str
             crate::glass::iris_stroke(&t.glass_iris, 2.0, 1.0),
         )));
     } else if hovered {
-        p.rect_filled(r.shrink(1.0), 8.0, crate::theme::white(0.06));
+        p.rect_filled(r.shrink(1.0), 8.0, t.sheen(0.06));
     }
     p.text(r.center(), Align2::CENTER_CENTER, label, font, if on || hovered { t.text } else { t.text_dim });
 }
@@ -833,7 +833,7 @@ pub fn tab_body<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let r = inner.response.rect;
     let p = ui.painter();
     if t.glass {
-        p.rect_stroke(r, 10.0, Stroke::new(1.0, crate::theme::white(0.08)), StrokeKind::Inside);
+        p.rect_stroke(r, 10.0, Stroke::new(1.0, t.sheen(0.08)), StrokeKind::Inside);
         return inner.inner;
     }
     let l = if t.bevel { t.light } else { t.shadow };
@@ -942,12 +942,7 @@ pub fn grid_marked(
                 if let Some(Some(c)) = marks.get(i) {
                     let sw = Rect::from_center_size(num_rect.right_center() - vec2(7.0, 0.0), vec2(8.0, 8.0));
                     p.rect_filled(sw, 2.0, *c);
-                    p.rect_stroke(
-                        sw,
-                        2.0,
-                        Stroke::new(1.0, crate::glass::alpha(Color32::BLACK, 0.4)),
-                        StrokeKind::Inside,
-                    );
+                    p.rect_stroke(sw, 2.0, Stroke::new(1.0, t.shade(0.4)), StrokeKind::Inside);
                 }
                 let is_sel = *selected == Some(i);
                 p.text(

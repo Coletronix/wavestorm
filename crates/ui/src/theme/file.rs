@@ -12,7 +12,7 @@
 //! by `*f` to fade it (every channel and the alpha times `f`, 0 to 1). References are resolved
 //! after merging, so `"widget_fill": "@face"` follows a child theme's `face`.
 
-use super::{COLOR_KEYS, ShadowShape, Spacing, TextSizes, Tokens};
+use super::{COLOR_KEYS, Lighting, ShadowShape, Spacing, TextSizes, Tokens};
 use egui::Color32;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -65,6 +65,9 @@ pub struct ThemeFile {
     /// [`TextSizes`]' fields.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub text: Map<String, Value>,
+    /// [`Lighting`]'s fields.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub lighting: Map<String, Value>,
     /// Colour keys ([`COLOR_KEYS`]) to a colour, or a list of as many colours as the key takes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, Value>,
@@ -259,12 +262,14 @@ pub fn merge(chain: &[&ThemeFile]) -> ThemeFile {
     merged.shape.clear();
     merged.spacing.clear();
     merged.text.clear();
+    merged.lighting.clear();
     for f in chain.iter().rev() {
         merged.dark = f.dark.or(merged.dark);
         merged.style = f.style.or(merged.style);
         deep_merge(&mut merged.shape, &f.shape);
         deep_merge(&mut merged.spacing, &f.spacing);
         deep_merge(&mut merged.text, &f.text);
+        deep_merge(&mut merged.lighting, &f.lighting);
         for (k, v) in &f.colors {
             merged.colors.insert(k.clone(), v.clone());
         }
@@ -281,6 +286,11 @@ pub fn tokens(f: &ThemeFile) -> Result<Tokens, String> {
     let spacing: Spacing =
         serde_json::from_value(section("spacing", &f.spacing)?).map_err(|e| format!("spacing: {e}"))?;
     let text_size: TextSizes = serde_json::from_value(section("text", &f.text)?).map_err(|e| format!("text: {e}"))?;
+    let lighting: Lighting =
+        serde_json::from_value(section("lighting", &f.lighting)?).map_err(|e| format!("lighting: {e}"))?;
+    if !(0.0..=4.0).contains(&lighting.shade) || !(0.0..=4.0).contains(&lighting.sheen) {
+        return Err("lighting: shade and sheen go from 0 to 4".into());
+    }
     let mut t = Tokens {
         dark_mode: f.dark.ok_or("the theme does not say whether it is dark")?,
         glass: f.style.ok_or("the theme has no style")? == Style::Glass,
@@ -292,6 +302,7 @@ pub fn tokens(f: &ThemeFile) -> Result<Tokens, String> {
         popup_shadow: shape.popup_shadow,
         spacing,
         text_size,
+        lighting,
         ..Tokens::default()
     };
     let mut done: BTreeMap<&str, Vec<Color32>> = BTreeMap::new();

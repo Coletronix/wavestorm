@@ -1134,18 +1134,10 @@ fn arrow_head(p: &egui::Painter, tip: Pos2, dir: Vec2, size: f32, stroke: Stroke
         return;
     }
     let drop = vec2(1.0, 2.5);
-    p.add(Shape::convex_polygon(
-        vec![tip + drop, l + drop, r + drop],
-        crate::glass::alpha(Color32::BLACK, 0.5),
-        Stroke::NONE,
-    ));
+    p.add(Shape::convex_polygon(vec![tip + drop, l + drop, r + drop], t.shade(0.5), Stroke::NONE));
     let light = vec2(-0.6, -0.8);
     let lit = |s: Vec2| {
-        if s.dot(light) > 0.0 {
-            crate::widgets::lerp_color(stroke.color, Color32::WHITE, 0.45)
-        } else {
-            crate::widgets::lerp_color(stroke.color, Color32::BLACK, 0.35)
-        }
+        if s.dot(light) > 0.0 { t.lighten(stroke.color, 0.45) } else { t.darken(stroke.color, 0.35) }
     };
     // The ridge runs from the tip back along the axis, slightly raised toward the light.
     let ridge = back + dir * size * 0.2;
@@ -1153,23 +1145,20 @@ fn arrow_head(p: &egui::Painter, tip: Pos2, dir: Vec2, size: f32, stroke: Stroke
     for (a, s) in [(l, side), (r, -side)] {
         let i = mesh.vertices.len() as u32;
         let c = lit(s);
-        mesh.colored_vertex(tip, crate::widgets::lerp_color(c, Color32::WHITE, 0.2));
+        mesh.colored_vertex(tip, t.lighten(c, 0.2));
         mesh.colored_vertex(a, c);
         mesh.colored_vertex(ridge, crate::widgets::lerp_color(c, stroke.color, 0.5));
         mesh.add_triangle(i, i + 1, i + 2);
     }
     // The back face between the two wings.
     let i = mesh.vertices.len() as u32;
-    let back_col = crate::widgets::lerp_color(stroke.color, Color32::BLACK, 0.5);
+    let back_col = t.darken(stroke.color, 0.5);
     mesh.colored_vertex(l, back_col);
     mesh.colored_vertex(r, back_col);
-    mesh.colored_vertex(ridge, crate::widgets::lerp_color(stroke.color, Color32::BLACK, 0.2));
+    mesh.colored_vertex(ridge, t.darken(stroke.color, 0.2));
     mesh.add_triangle(i, i + 1, i + 2);
     p.add(Shape::mesh(mesh));
-    p.add(Shape::closed_line(
-        vec![tip, l, r],
-        Stroke::new(0.8, crate::widgets::lerp_color(stroke.color, Color32::WHITE, 0.3)),
-    ));
+    p.add(Shape::closed_line(vec![tip, l, r], Stroke::new(0.8, t.lighten(stroke.color, 0.3))));
 }
 
 /// A routing line: plain, or in the glass theme a lit glass tube — a soft glow, a cast
@@ -1188,17 +1177,11 @@ fn route_line(p: &egui::Painter, a: Pos2, b: Pos2, s: Stroke, dashed: bool, t: &
     let w = s.width;
     p.line_segment([a, b], Stroke::new(w * 5.0, crate::glass::alpha(s.color, 0.10)));
     let drop = vec2(1.0, w + 1.5);
-    line(p, a + drop, b + drop, Stroke::new(w + 0.5, crate::glass::alpha(Color32::BLACK, 0.5)), dashed);
-    line(p, a, b, Stroke::new(w + 1.6, crate::widgets::lerp_color(s.color, Color32::BLACK, 0.55)), dashed);
+    line(p, a + drop, b + drop, Stroke::new(w + 0.5, t.shade(0.5)), dashed);
+    line(p, a, b, Stroke::new(w + 1.6, t.darken(s.color, 0.55)), dashed);
     line(p, a, b, s, dashed);
     let hl = up * w * 0.28;
-    line(
-        p,
-        a + hl,
-        b + hl,
-        Stroke::new((w * 0.38).max(0.7), crate::widgets::lerp_color(s.color, Color32::WHITE, 0.75)),
-        dashed,
-    );
+    line(p, a + hl, b + hl, Stroke::new((w * 0.38).max(0.7), t.lighten(s.color, 0.75)), dashed);
 }
 
 /// Where a routing line stops so the glass tube ends inside its arrowhead.
@@ -1353,11 +1336,7 @@ fn draw_nodes(p: &egui::Painter, doc: &Doc, canvas: Rect, it: &Interaction, t: &
                             t,
                         );
                     }
-                    p.galley_with_override_text_color(
-                        r.min + vec2(4.8, 4.4),
-                        galley.clone(),
-                        crate::glass::alpha(Color32::BLACK, 0.75),
-                    );
+                    p.galley_with_override_text_color(r.min + vec2(4.8, 4.4), galley.clone(), t.shade(0.75));
                 } else if tx.border || sel {
                     p.rect_stroke(
                         r,
@@ -1388,11 +1367,7 @@ fn draw_nodes(p: &egui::Painter, doc: &Doc, canvas: Rect, it: &Interaction, t: &
                         + if t.glass { d * 0.09 } else { 0.0 };
                     let at = pos2(c.x - galley.size().x / 2.0, top);
                     if t.glass {
-                        p.galley_with_override_text_color(
-                            at + vec2(0.7, 1.2),
-                            galley.clone(),
-                            crate::glass::alpha(Color32::BLACK, 0.8),
-                        );
+                        p.galley_with_override_text_color(at + vec2(0.7, 1.2), galley.clone(), t.shade(0.8));
                     }
                     p.galley(at, galley, t.label_text);
                 }
@@ -1453,7 +1428,7 @@ fn draw_tc_path(
         if t.glass {
             p.extend(Shape::dashed_line(
                 &[w[0] + vec2(0.8, 2.0), w[1] + vec2(0.8, 2.0)],
-                Stroke::new(2.5, crate::glass::alpha(Color32::BLACK, 0.5)),
+                Stroke::new(2.5, t.shade(0.5)),
                 8.0,
                 5.0,
             ));

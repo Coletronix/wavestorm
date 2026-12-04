@@ -320,9 +320,10 @@ Keep this section updated at the end of every session.
   through the `tokens!` macro: every colour field is a theme key (the field name), listed in
   `COLOR_KEYS`; **never hard-code a colour in drawing code** — add a token, set it in
   `crates/ui/themes/classic.json` (the root: it sets every key) and in any built-in theme that
-  differs, and list it in `docs/themes.md` (`keys_are_unique_and_documented` checks). Only
-  lighting of the glass renderer (white sheens, black shadows, `lerp` toward white/black) stays
-  in code. Format `wavestorm-theme/1` (`theme/file.rs`): `extends` chain (default `classic`,
+  differs, and list it in `docs/themes.md` (`keys_are_unique_and_documented` checks).
+  Lighting too (2026-12-03): draw shadows/sheens with `Tokens::shade`/`sheen`/`drop_shadow` and
+  shade hues with `darken`/`lighten` (colours `shade_color`/`sheen_color`, strengths in the
+  file's `lighting` section), never `white()`/black alphas or `lerp` to WHITE/BLACK. Format `wavestorm-theme/1` (`theme/file.rs`): `extends` chain (default `classic`,
   depth ≤ 16, cycles refused), sections `shape`/`spacing`/`text` deep-merged, `colors` as
   `#rgb`/`#rrggbb`/`#rrggbbaa` or `@key`/`@key[i]` references (resolved after merging) with
   an optional `*fade` (`gamma_multiply`); unknown colour keys are ignored for forward

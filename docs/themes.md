@@ -53,6 +53,7 @@ A theme names the theme it builds on and sets only what it changes:
 | `shape` | `bevel` (Windows-classic 3-D bevels), `radius` (widget corners), `window_radius`, `menu_radius`, and `window_shadow` / `popup_shadow` as `{"offset": [x, y], "blur": n, "spread": n}`. |
 | `spacing` | `item` (`[x, y]` gap between widgets), `button_padding` (`[x, y]`), `interact_height`, `menu_margin`, `window_margin`, `floating_scrollbars`. |
 | `text` | Font sizes in points: `body`, `button`, `small`, `monospace`, `heading`. |
+| `lighting` | `shade` and `sheen`, 0 to 4 (1 is the built-in look, 0 turns it off): the strength of shadows and shaded sides, and of sheens, glints and lit edges, on glass surfaces, gems, tubes and 3-D charts. Their colours are `shade_color` and `sheen_color`. A light glass theme reads better with a weaker, tinted shade. |
 | `colors` | Colour keys (below) to colours. |
 
 Sections merge key by key down the chain, so `"shape": {"window_shadow": {"blur": 12}}` changes
@@ -184,8 +185,8 @@ Inks marked *lifted* are mixed toward white on dark themes until they read.
 
 ### Glass style
 
-Used when `"style": "glass"`. The glass lighting itself (white sheens, black shadows) is part of
-the style.
+Used when `"style": "glass"`. Its lighting comes from `shade_color`, `sheen_color` and the
+`lighting` section; the 3-D hydrograph charts use them in every style.
 
 | Key | Colours |
 |---|---|
@@ -199,6 +200,8 @@ the style.
 | `glass_icon_under` | The underside of glass icon bodies. |
 | `glass_icon_base` | *list of 2*: the opaque base of glass icon bodies, top and bottom. |
 | `glass_icon_amber` | The shape inside the sub-area icon. |
+| `shade_color` | Shadows and shading (black in the built-in themes); strength `lighting.shade`. |
+| `sheen_color` | Sheens, glints and lit edges (white in the built-in themes); strength `lighting.sheen`. |
 
 ## Sharing
 

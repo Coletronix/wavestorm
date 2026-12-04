@@ -74,7 +74,7 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::drag());
     let p = ui.painter_at(rect);
     if t.glass {
-        crate::glass::well(&p, rect, 8.0, t.chart_bg);
+        crate::glass::well(&p, rect, 8.0, t.chart_bg, &t);
     } else {
         p.rect_filled(rect, 0.0, t.chart_bg);
         p.rect_stroke(rect, 0.0, Stroke::new(1.0, t.shadow), egui::StrokeKind::Inside);
@@ -278,9 +278,9 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
             // Solid extrusion: front face (area under the curve, light tint), top face (ribbon
             // swept straight back in depth, series colour) and a darker right end cap. Opaque
             // triangle meshes only, so steep spikes stay clean.
-            let front = lerp_color(s.color, Color32::BLACK, 0.25);
+            let front = t.darken(s.color, 0.25);
             let top_face = s.color;
-            let edge = lerp_color(s.color, Color32::BLACK, 0.65);
+            let edge = t.darken(s.color, 0.65);
             let mut mesh = egui::Mesh::default();
             let quad = |m: &mut egui::Mesh, q: [Pos2; 4], c: Color32| {
                 let i = m.vertices.len() as u32;
@@ -323,14 +323,14 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
                 clip.add(Shape::line(pts.clone(), Stroke::new(7.0, crate::glass::alpha(s.color, 0.12))));
                 clip.add(Shape::line(
                     pts.iter().map(|q| *q + vec2(0.8, 2.5)).collect(),
-                    Stroke::new(3.0, crate::glass::alpha(Color32::BLACK, 0.6)),
+                    Stroke::new(3.0, t.shade(0.6)),
                 ));
             }
             clip.add(Shape::line(pts.clone(), Stroke::new(2.0, s.color)));
             if t.glass {
                 clip.add(Shape::line(
                     pts.iter().map(|q| *q + vec2(-0.3, -0.6)).collect(),
-                    Stroke::new(0.8, crate::theme::white(0.55)),
+                    Stroke::new(0.8, t.sheen(0.55)),
                 ));
             }
             all_pts.extend(pts.iter().copied());
@@ -470,11 +470,6 @@ pub fn chart(ui: &mut Ui, spec: &ChartSpec, view: &mut ChartView, size: Vec2) {
             }
         }
     }
-}
-
-fn lerp_color(a: Color32, b: Color32, f: f32) -> Color32 {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round().clamp(0.0, 255.0) as u8;
-    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
 #[cfg(test)]

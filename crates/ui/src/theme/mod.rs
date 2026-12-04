@@ -110,6 +110,16 @@ pub struct Spacing {
     pub floating_scrollbars: bool,
 }
 
+/// Strength of the lighting that gives surfaces depth: shadows, inner shades and the darker
+/// sides of gems, tubes and 3-D charts (`shade`), and sheens, glints and lit edges (`sheen`).
+/// 1 is the built-in look; 0 turns it off; above 1 strengthens it (opacities stop at opaque).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lighting {
+    pub shade: f32,
+    pub sheen: f32,
+}
+
 /// Font sizes in points.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,6 +150,7 @@ tokens! {
         pub popup_shadow: ShadowShape,
         pub spacing: Spacing,
         pub text_size: TextSizes,
+        pub lighting: Lighting,
     }
     colors {
         /// Dialog and chrome face colour.
@@ -360,6 +371,10 @@ tokens! {
         glass_disabled: Color32,
         /// A hovered caption box (other than close) in the glass style.
         glass_caption_hover: Color32,
+        /// The colour of shadows and shading (scaled by `lighting.shade`).
+        shade_color: Color32,
+        /// The colour of sheens, glints and lit edges (scaled by `lighting.sheen`).
+        sheen_color: Color32,
         /// The underside of glass icon bodies.
         glass_icon_under: Color32,
         /// The opaque base of glass icon bodies, top to bottom.
@@ -369,12 +384,33 @@ tokens! {
     }
 }
 
-/// Translucent white, for glass borders and sheens.
-pub fn white(alpha: f32) -> Color32 {
-    Color32::from_white_alpha((alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
-}
-
 impl Tokens {
+    /// A shadow of opacity `a` (0..1 at full strength).
+    pub fn shade(&self, a: f32) -> Color32 {
+        crate::glass::alpha(self.shade_color, a * self.lighting.shade)
+    }
+
+    /// A sheen of opacity `a` (0..1 at full strength).
+    pub fn sheen(&self, a: f32) -> Color32 {
+        crate::glass::alpha(self.sheen_color, a * self.lighting.sheen)
+    }
+
+    /// A drop shadow's colour: like [`Tokens::shade`], with the alpha truncated (egui shadows).
+    pub fn drop_shadow(&self, a: f32) -> Color32 {
+        let c = self.shade_color;
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a * self.lighting.shade * 255.0).clamp(0.0, 255.0) as u8)
+    }
+
+    /// `c` mixed toward the shade colour by `f` (the shaded side of a solid).
+    pub fn darken(&self, c: Color32, f: f32) -> Color32 {
+        crate::widgets::lerp_color(c, self.shade_color, (f * self.lighting.shade).min(1.0))
+    }
+
+    /// `c` mixed toward the sheen colour by `f` (the lit side of a solid).
+    pub fn lighten(&self, c: Color32, f: f32) -> Color32 {
+        crate::widgets::lerp_color(c, self.sheen_color, (f * self.lighting.sheen).min(1.0))
+    }
+
     /// Dark themes draw light ink on dark faces.
     pub fn is_dark(&self) -> bool {
         self.dark_mode

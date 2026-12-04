@@ -4,7 +4,7 @@
 //! amber along the 145° diagonal (brighter at the top-left, where the light comes from).
 //! Design notes and sources: `reference_images/research/glass/NOTES.md` (gitignored).
 
-use crate::theme::{Tokens, white};
+use crate::theme::Tokens;
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, pos2, vec2};
 
@@ -120,25 +120,20 @@ pub fn surface(p: &Painter, rect: Rect, radius: f32, kind: Surface, t: &Tokens) 
     let (top, bottom, rim, sheen, depth, shadow) = match kind {
         Surface::Rail => (alpha(t.light, 0.70), alpha(t.face, 0.66), 0.32, 0.14, 3.0, 0.45),
         Surface::Float => (alpha(t.light, 0.90), alpha(t.face, 0.84), 0.60, 0.18, 4.0, 0.55),
-        Surface::Key => (white(0.07), white(0.02), 0.18, 0.10, 2.0, 0.30),
-        Surface::Hover => (white(0.16), white(0.05), 0.50, 0.18, 3.0, 0.45),
+        Surface::Key => (t.sheen(0.07), t.sheen(0.02), 0.18, 0.10, 2.0, 0.30),
+        Surface::Hover => (t.sheen(0.16), t.sheen(0.05), 0.50, 0.18, 3.0, 0.45),
         Surface::Selected => (alpha(t.glass_iris[2], 0.42), alpha(t.glass_iris[1], 0.18), 0.95, 0.22, 1.0, 0.35),
     };
     let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
     // A pressed key sits lower, so its face moves down into the (now thinner) edge.
     let face = if kind == Surface::Selected { rect.translate(vec2(0.0, 1.0)) } else { rect };
     let blur = (6.0 + depth * 4.0) as u8;
-    let drop = egui::epaint::Shadow {
-        offset: [0, (depth * 2.0) as i8],
-        blur,
-        spread: 0,
-        color: Color32::from_black_alpha((shadow * 255.0) as u8),
-    };
+    let drop = egui::epaint::Shadow { offset: [0, (depth * 2.0) as i8], blur, spread: 0, color: t.drop_shadow(shadow) };
     p.add(drop.as_shape(face, r));
     // Thickness: the slab's side, seen below the face.
     let side = rounded(face.translate(vec2(0.0, depth)), r);
     let side_color = if kind == Surface::Selected { t.glass_slab_side_selected } else { t.glass_slab_side };
-    gradient_fill(p, &side, alpha(side_color, 0.9), alpha(Color32::BLACK, 0.9));
+    gradient_fill(p, &side, alpha(side_color, 0.9), t.shade(0.9));
     let lower: Vec<Pos2> = side.iter().copied().filter(|q| q.y > face.center().y + depth).collect();
     p.add(Shape::Path(PathShape::line(lower, iris_stroke(&t.glass_iris, 1.0, rim * 0.8))));
     // Face.
@@ -146,15 +141,16 @@ pub fn surface(p: &Painter, rect: Rect, radius: f32, kind: Surface, t: &Tokens) 
     gradient_fill(p, &pts, top, bottom);
     let cut = face.min.y + face.height() * 0.48;
     let sheen_pts: Vec<Pos2> = pts.iter().map(|q| pos2(q.x, q.y.min(cut))).collect();
-    gradient_fill(p, &sheen_pts, white(sheen), white(0.0));
-    bevel(p, face, r, 0.45, 0.4);
-    glint(p, face, 0.5);
+    gradient_fill(p, &sheen_pts, t.sheen(sheen), t.sheen(0.0));
+    bevel(p, face, r, 0.45, 0.4, t);
+    glint(p, face, 0.5, t);
     p.add(Shape::Path(PathShape::closed_line(pts, iris_stroke(&t.glass_iris, 1.0, rim))));
 }
 
 /// The inner bevel of a rounded face: a bright line along the upper inner edge fading down the
 /// sides, and a shaded line along the lower inner edge.
-pub fn bevel(p: &Painter, rect: Rect, radius: f32, light: f32, dark: f32) {
+pub fn bevel(p: &Painter, rect: Rect, radius: f32, light: f32, dark: f32, t: &Tokens) {
+    let t = *t;
     let inner = rect.shrink(1.0);
     let pts = rounded(inner, (radius - 1.0).max(0.0));
     let (y0, y1) = (inner.min.y, inner.max.y);
@@ -165,11 +161,11 @@ pub fn bevel(p: &Painter, rect: Rect, radius: f32, light: f32, dark: f32) {
     let lower = reorder_open(lower);
     p.add(Shape::Path(PathShape::line(
         upper,
-        PathStroke::new_uv(1.0, move |_, q| white(light * (1.0 - ((q.y - y0) / (h * 0.5)).clamp(0.0, 1.0)))),
+        PathStroke::new_uv(1.0, move |_, q| t.sheen(light * (1.0 - ((q.y - y0) / (h * 0.5)).clamp(0.0, 1.0)))),
     )));
     p.add(Shape::Path(PathShape::line(
         lower,
-        PathStroke::new_uv(1.0, move |_, q| alpha(Color32::BLACK, dark * ((q.y - y0) / h - 0.5).clamp(0.0, 0.5) * 2.0)),
+        PathStroke::new_uv(1.0, move |_, q| t.shade(dark * ((q.y - y0) / h - 0.5).clamp(0.0, 0.5) * 2.0)),
     )));
 }
 
@@ -200,7 +196,7 @@ fn reorder_open(pts: Vec<Pos2>) -> Vec<Pos2> {
 pub fn lip(p: &Painter, rect: Rect, radius: f32, depth: f32, t: &Tokens) {
     let lower = reorder_open(rounded(rect, radius).into_iter().filter(|q| q.y >= rect.center().y).collect());
     let mut mesh = Mesh::default();
-    let (top, bottom) = (alpha(t.glass_lip, 0.95), alpha(Color32::BLACK, 0.95));
+    let (top, bottom) = (alpha(t.glass_lip, 0.95), t.shade(0.95));
     for (i, q) in lower.iter().enumerate() {
         mesh.colored_vertex(*q, top);
         mesh.colored_vertex(*q + vec2(0.0, depth), bottom);
@@ -216,37 +212,38 @@ pub fn lip(p: &Painter, rect: Rect, radius: f32, depth: f32, t: &Tokens) {
 }
 
 /// An engraved line: a shadowed groove with a lit edge beside it.
-pub fn groove(p: &Painter, a: Pos2, b: Pos2) {
+pub fn groove(p: &Painter, a: Pos2, b: Pos2, t: &Tokens) {
     let d = (b - a).normalized();
     let off = vec2(d.y.abs(), d.x.abs()) * 0.9;
-    p.line_segment([a + off, b + off], egui::Stroke::new(1.0, white(0.12)));
-    p.line_segment([a, b], egui::Stroke::new(1.0, alpha(Color32::BLACK, 0.6)));
+    p.line_segment([a + off, b + off], egui::Stroke::new(1.0, t.sheen(0.12)));
+    p.line_segment([a, b], egui::Stroke::new(1.0, t.shade(0.6)));
 }
 
 /// A specular glint: a soft, flattened white highlight near the top-left of a face.
-pub fn glint(p: &Painter, rect: Rect, strength: f32) {
+pub fn glint(p: &Painter, rect: Rect, strength: f32, t: &Tokens) {
     let rx = (rect.width() * 0.22).min(70.0);
     let ry = (rect.height() * 0.16).clamp(1.5, 7.0);
     let c = pos2(rect.min.x + rect.width() * 0.08 + rx * 0.6, rect.min.y + ry + 1.5);
-    glow_ellipse(p, c, vec2(rx, ry), white(0.35 * strength));
+    glow_ellipse(p, c, vec2(rx, ry), t.sheen(0.35 * strength));
 }
 
 /// A sunken well (text fields, tables, the canvas): a dark floor, an inner shadow falling from
 /// the top edge, and a faint bright lip along the bottom where light catches the far edge.
-pub fn well(p: &Painter, rect: Rect, radius: f32, floor: Color32) {
+pub fn well(p: &Painter, rect: Rect, radius: f32, floor: Color32, t: &Tokens) {
     let r = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
     let pts = rounded(rect, r);
-    gradient_fill(p, &pts, lerp_rgba(floor, Color32::BLACK, 0.35), floor);
-    recess(p, rect, r);
+    gradient_fill(p, &pts, lerp_rgba(floor, t.shade_color, (0.35 * t.lighting.shade).min(1.0)), floor);
+    recess(p, rect, r, t);
 }
 
 /// The edges of a recess, drawn over whatever fills it: inner shadow at the top, a soft band
 /// below it, a bright lip at the bottom and a faint outline.
-pub fn recess(p: &Painter, rect: Rect, radius: f32) {
+pub fn recess(p: &Painter, rect: Rect, radius: f32, t: &Tokens) {
+    let t = *t;
     let band = (rect.height() * 0.3).min(8.0);
     let pts = rounded(rect, radius);
     let top: Vec<Pos2> = pts.iter().map(|q| pos2(q.x, q.y.min(rect.min.y + band))).collect();
-    gradient_fill(p, &top, alpha(Color32::BLACK, 0.35), Color32::TRANSPARENT);
+    gradient_fill(p, &top, t.shade(0.35), Color32::TRANSPARENT);
     let inner = rect.shrink(0.5);
     let ip = rounded(inner, radius);
     let (y0, h) = (inner.min.y, inner.height().max(1.0));
@@ -255,28 +252,19 @@ pub fn recess(p: &Painter, rect: Rect, radius: f32) {
         PathStroke::new_uv(1.0, move |_, q| {
             let f = ((q.y - y0) / h).clamp(0.0, 1.0);
             // Dark along the top (shadowed), light along the bottom (lit lip).
-            if f < 0.5 {
-                alpha(Color32::BLACK, 0.55 * (1.0 - f * 2.0) + 0.1)
-            } else {
-                white(0.16 * (f - 0.5) * 2.0 + 0.03)
-            }
+            if f < 0.5 { t.shade(0.55 * (1.0 - f * 2.0) + 0.1) } else { t.sheen(0.16 * (f - 0.5) * 2.0 + 0.03) }
         }),
     )));
 }
 
 /// A glass bead (checked boxes, radio dots, status lights): a sphere of colour `c` with a
 /// darker underside, a drop shadow, a white specular highlight and a rim.
-pub fn bead(p: &Painter, c: Pos2, r: f32, color: Color32) {
-    glow(p, c + vec2(0.0, r * 0.5), r * 1.6, alpha(Color32::BLACK, 0.45));
+pub fn bead(p: &Painter, c: Pos2, r: f32, color: Color32, t: &Tokens) {
+    glow(p, c + vec2(0.0, r * 0.5), r * 1.6, t.shade(0.45));
     let pts = arc_points(c, r, 28);
-    gradient_fill(
-        p,
-        &pts,
-        crate::widgets::lerp_color(color, Color32::WHITE, 0.25),
-        crate::widgets::lerp_color(color, Color32::BLACK, 0.45),
-    );
-    glow_ellipse(p, c + vec2(-r * 0.25, -r * 0.4), vec2(r * 0.55, r * 0.35), white(0.75));
-    p.circle_stroke(c, r, egui::Stroke::new(1.0, lerp_rgba(color, white(1.0), 0.3)));
+    gradient_fill(p, &pts, t.lighten(color, 0.25), t.darken(color, 0.45));
+    glow_ellipse(p, c + vec2(-r * 0.25, -r * 0.4), vec2(r * 0.55, r * 0.35), t.sheen(0.75));
+    p.circle_stroke(c, r, egui::Stroke::new(1.0, lerp_rgba(color, t.sheen(1.0), 0.3)));
 }
 
 fn arc_points(c: Pos2, r: f32, n: usize) -> Vec<Pos2> {
@@ -287,7 +275,8 @@ fn arc_points(c: Pos2, r: f32, n: usize) -> Vec<Pos2> {
 }
 
 /// A round sunken socket (unchecked radio buttons).
-pub fn socket(p: &Painter, c: Pos2, r: f32, floor: Color32) {
+pub fn socket(p: &Painter, c: Pos2, r: f32, floor: Color32, t: &Tokens) {
+    let t = *t;
     p.circle_filled(c, r, floor);
     let top = arc_points(c, r - 0.5, 28);
     let (y0, h) = (c.y - r, 2.0 * r);
@@ -295,11 +284,7 @@ pub fn socket(p: &Painter, c: Pos2, r: f32, floor: Color32) {
         top,
         PathStroke::new_uv(1.2, move |_, q| {
             let f = ((q.y - y0) / h).clamp(0.0, 1.0);
-            if f < 0.5 {
-                alpha(Color32::BLACK, 0.6 * (1.0 - f * 2.0) + 0.1)
-            } else {
-                white(0.22 * (f - 0.5) * 2.0 + 0.04)
-            }
+            if f < 0.5 { t.shade(0.6 * (1.0 - f * 2.0) + 0.1) } else { t.sheen(0.22 * (f - 0.5) * 2.0 + 0.04) }
         }),
     )));
 }

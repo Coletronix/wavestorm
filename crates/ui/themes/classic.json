@@ -23,6 +23,7 @@
     "floating_scrollbars": true
   },
   "text": { "body": 13, "button": 13, "small": 11, "monospace": 12.5, "heading": 16 },
+  "lighting": { "shade": 1, "sheen": 1 },
   "colors": {
     "face": "#d4d0c8",
     "light": "#ffffff",
@@ -153,6 +154,8 @@
     "glass_lip": "#0a0c1a",
     "glass_disabled": "#0a0c16",
     "glass_caption_hover": "#465078",
+    "shade_color": "#000000",
+    "sheen_color": "#ffffff",
     "glass_icon_under": "#281e5a",
     "glass_icon_base": ["#161828", "#0c0d18"],
     "glass_icon_amber": "#f59e0b"

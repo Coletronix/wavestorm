@@ -6,7 +6,7 @@
 //! glass bodies, after the clear glass icon references in `reference_images/research/glass/`.
 
 use crate::glass;
-use crate::theme::{Tokens, white};
+use crate::theme::Tokens;
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use wavestorm_core::project::NodeType;
@@ -98,7 +98,7 @@ pub fn draw_node_look(
     let catch_basin = catch_basin && t == NodeType::Pond;
     let colors = if catch_basin { (tok.catch_basin[0], tok.catch_basin[1]) } else { node_colors(t, tok) };
     if tok.glass && t != NodeType::Text {
-        draw_glass_node(p, t, c, d, selected, problem, colors.1, &tok.glass_iris);
+        draw_glass_node(p, t, c, d, selected, problem, colors.1, tok);
     } else {
         draw_flat_node(p, t, c, d, selected, problem, colors, tok.problem);
     }
@@ -114,13 +114,7 @@ pub fn draw_node_look(
         let dy = if t == NodeType::Pond { d * 0.14 } else { 0.0 };
         if tok.glass {
             // Lettering embossed on the glass: a dark shadow under it.
-            p.text(
-                c + vec2(0.6, dy + 1.2),
-                Align2::CENTER_CENTER,
-                label,
-                FontId::proportional(size),
-                glass::alpha(Color32::BLACK, 0.7),
-            );
+            p.text(c + vec2(0.6, dy + 1.2), Align2::CENTER_CENTER, label, FontId::proportional(size), tok.shade(0.7));
         }
         p.text(c + vec2(0.0, dy), Align2::CENTER_CENTER, label, FontId::proportional(size), tok.node_text);
     }
@@ -128,13 +122,7 @@ pub fn draw_node_look(
         let size = (d * 0.2).clamp(5.0, 16.0);
         let at = c + vec2(0.0, -d * 0.12);
         if tok.glass {
-            p.text(
-                at + vec2(0.5, 1.0),
-                Align2::CENTER_CENTER,
-                "CB",
-                FontId::proportional(size),
-                glass::alpha(Color32::BLACK, 0.7),
-            );
+            p.text(at + vec2(0.5, 1.0), Align2::CENTER_CENTER, "CB", FontId::proportional(size), tok.shade(0.7));
         }
         p.text(at, Align2::CENTER_CENTER, "CB", FontId::proportional(size), tok.node_text);
     }
@@ -179,13 +167,9 @@ fn link_fill(p: &Painter, pts: &[Pos2], fill: Color32) {
     }
 }
 
-/// Lightens (`f` > 0, toward white) or darkens (`f` < 0, toward black) a hue.
-fn shade(hue: Color32, f: f32) -> Color32 {
-    if f >= 0.0 {
-        crate::widgets::lerp_color(hue, Color32::WHITE, f.min(1.0))
-    } else {
-        crate::widgets::lerp_color(hue, Color32::BLACK, (-f).min(1.0))
-    }
+/// Lightens (`f` > 0, toward the sheen) or darkens (`f` < 0, toward the shade) a hue.
+fn shade(tok: &Tokens, hue: Color32, f: f32) -> Color32 {
+    if f >= 0.0 { tok.lighten(hue, f.min(1.0)) } else { tok.darken(hue, (-f).min(1.0)) }
 }
 
 /// Adds a quad with per-corner colours to a mesh.
@@ -215,8 +199,9 @@ fn draw_glass_node(
     selected: bool,
     problem: bool,
     hue: Color32,
-    iris: &[Color32; 5],
+    tok: &Tokens,
 ) {
+    let iris = &tok.glass_iris;
     let pts = node_outline(t, c, d);
     let n = pts.len();
     if n < 3 {
@@ -239,7 +224,7 @@ fn draw_glass_node(
     };
     let depth = (d * 0.15).clamp(3.0, 11.0);
     let dv = vec2(depth * 0.45, depth);
-    glass::glow(p, c + vec2(depth * 0.9, d * 0.38 + depth), d * 0.62, glass::alpha(Color32::BLACK, 0.6));
+    glass::glow(p, c + vec2(depth * 0.9, d * 0.38 + depth), d * 0.62, tok.shade(0.6));
     let mut mesh = egui::Mesh::default();
     // Sides.
     let mut base = Vec::new();
@@ -251,7 +236,7 @@ fn draw_glass_node(
         let nrm = outward(a, b);
         if nrm.dot(dv) > 0.0 {
             let facing = nrm.dot(LIGHT);
-            let (upper, lower) = (shade(hue, -0.45 + 0.3 * facing), shade(hue, -0.78 + 0.2 * facing));
+            let (upper, lower) = (shade(tok, hue, -0.45 + 0.3 * facing), shade(tok, hue, -0.78 + 0.2 * facing));
             mesh_quad(&mut mesh, [a, b, b + dv, a + dv], [upper, upper, lower, lower]);
             base.push([a + dv, b + dv]);
         }
@@ -265,15 +250,15 @@ fn draw_glass_node(
             continue;
         }
         let lit = outward(pts[i], pts[j]).dot(LIGHT);
-        let col = shade(hue, if lit > 0.0 { 0.12 + 0.5 * lit } else { -0.2 + 0.5 * lit });
+        let col = shade(tok, hue, if lit > 0.0 { 0.12 + 0.5 * lit } else { -0.2 + 0.5 * lit });
         mesh_quad(&mut mesh, [pts[i], pts[j], inset[j], inset[i]], [col; 4]);
     }
     // Top face: a fan with a vertical gradient.
     let (y0, y1) = inset.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), q| (a.min(q.y), b.max(q.y)));
     let face = |y: f32| {
         crate::widgets::lerp_color(
-            shade(hue, -0.25),
-            shade(hue, -0.58),
+            shade(tok, hue, -0.25),
+            shade(tok, hue, -0.58),
             ((y - y0) / (y1 - y0).max(1.0)).clamp(0.0, 1.0),
         )
     };
@@ -292,17 +277,15 @@ fn draw_glass_node(
     }
     // Sheen over the upper half of the face, and a glint.
     let sheen: Vec<Pos2> = inset.iter().map(|q| pos2(q.x, q.y.min(centre.y))).collect();
-    glass::gradient_fill(p, &sheen, white(0.22), white(0.0));
-    glass::glow(p, centre + vec2(-d * 0.13, -d * 0.16), d * 0.11, white(0.5));
-    p.add(Shape::closed_line(inset, Stroke::new(0.8, white(0.16))));
+    glass::gradient_fill(p, &sheen, tok.sheen(0.22), tok.sheen(0.0));
+    glass::glow(p, centre + vec2(-d * 0.13, -d * 0.16), d * 0.11, tok.sheen(0.5));
+    p.add(Shape::closed_line(inset, Stroke::new(0.8, tok.sheen(0.16))));
     let width = if selected { (d * 0.04).clamp(1.5, 2.6) } else { 1.0 };
-    p.add(Shape::closed_line(pts.clone(), Stroke::new(width, if selected { lift(hue) } else { shade(hue, 0.15) })));
+    p.add(Shape::closed_line(
+        pts.clone(),
+        Stroke::new(width, if selected { tok.lighten(hue, 0.45) } else { shade(tok, hue, 0.15) }),
+    ));
     p.add(Shape::Path(PathShape::closed_line(pts, glass::iris_stroke(iris, 1.0, if selected { 0.9 } else { 0.5 }))));
-}
-
-/// A lighter version of a hue (selected rims).
-fn lift(c: Color32) -> Color32 {
-    crate::widgets::lerp_color(c, Color32::WHITE, 0.45)
 }
 
 fn dark(c: Color32) -> Color32 {
@@ -751,13 +734,13 @@ impl Pen<'_> {
     /// The tube's cast shadow, offset down and right.
     fn tube_shadow(&self, pts: &[Pos2], closed: bool) {
         let v = pts.iter().map(|q| *q + vec2(0.4, 1.4)).collect();
-        self.p.add(Self::make(v, PathStroke::new(self.w + 0.8, glass::alpha(Color32::BLACK, 0.55)), closed));
+        self.p.add(Self::make(v, PathStroke::new(self.w + 0.8, self.t.shade(0.55)), closed));
     }
     /// The iridescent tube and its highlight.
     fn tube_body(&self, pts: Vec<Pos2>, closed: bool) {
         let lit = pts.iter().map(|q| *q + vec2(-0.3, -0.4)).collect();
         self.p.add(Self::make(pts, self.stroke(), closed));
-        self.p.add(Self::make(lit, PathStroke::new((self.w * 0.35).max(0.6), white(0.55)), closed));
+        self.p.add(Self::make(lit, PathStroke::new((self.w * 0.35).max(0.6), self.t.sheen(0.55)), closed));
     }
     fn line(&self, pts: Vec<Pos2>) {
         self.tube(pts, false);
@@ -771,16 +754,11 @@ impl Pen<'_> {
         // The outline's shadow goes under the body, so it shows only outside the shape.
         self.tube_shadow(&pts, true);
         let under: Vec<Pos2> = pts.iter().map(|q| *q + vec2(0.0, 1.6)).collect();
-        glass::gradient_fill(
-            self.p,
-            &under,
-            glass::alpha(self.t.glass_icon_under, 0.55),
-            glass::alpha(Color32::BLACK, 0.6),
-        );
+        glass::gradient_fill(self.p, &under, glass::alpha(self.t.glass_icon_under, 0.55), self.t.shade(0.6));
         // An opaque base under the translucent face, so nothing below shows through it.
         let [top, bottom] = self.t.glass_icon_base;
         glass::gradient_fill(self.p, &pts, top, bottom);
-        glass::gradient_fill(self.p, &pts, white(0.30), white(0.05));
+        glass::gradient_fill(self.p, &pts, self.t.sheen(0.30), self.t.sheen(0.05));
         self.tube_body(pts, true);
     }
     fn outline(&self, pts: Vec<Pos2>) {
@@ -803,11 +781,12 @@ impl Pen<'_> {
             c,
             rad.max(1.2),
             glass::iris(&self.t.glass_iris, ((c.x - self.r.min.x) / self.r.width().max(1.0)).clamp(0.0, 1.0)),
+            self.t,
         );
     }
     /// A white specular glint.
     fn glint(&self, c: Pos2, rad: f32) {
-        self.p.circle_filled(c, rad, white(0.75));
+        self.p.circle_filled(c, rad, self.t.sheen(0.75));
     }
 }
 
@@ -977,7 +956,7 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             leaf.extend(arc(at(0.2, 0.12), s * 0.68, 0.0, 0.5 * pi, 10).into_iter().skip(1).take(9));
             // An evenly green-tinted glass body with a sheen at the top.
             glass::gradient_fill(p, &leaf, glass::alpha(t.subcat[1], 0.55), glass::alpha(t.subcat[1], 0.4));
-            glass::gradient_fill(p, &leaf, white(0.22), white(0.0));
+            glass::gradient_fill(p, &leaf, t.sheen(0.22), t.sheen(0.0));
             pen.outline(leaf);
             pen.seg(at(0.2, 0.8), at(0.7, 0.3));
             pen.seg(at(0.2, 0.8), at(0.08, 0.92));
@@ -1016,13 +995,13 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
             let mut path = arc(at(0.5, 0.37), s * 0.13, std::f32::consts::PI * 1.05, 2.35 * std::f32::consts::PI, 12);
             path.push(at(0.5, 0.55));
             pen.line(path);
-            p.circle_filled(at(0.5, 0.75) + vec2(0.3, 0.9), s * 0.05, glass::alpha(Color32::BLACK, 0.5));
+            p.circle_filled(at(0.5, 0.75) + vec2(0.3, 0.9), s * 0.05, t.shade(0.5));
             p.circle_filled(at(0.5, 0.75), s * 0.05, glass::iris(&t.glass_iris, 0.6));
         }
         Glyph::Messages => {
             // The speech bubble from the glass references, with an exclamation mark.
             let body = glass::rounded(Rect::from_min_max(at(0.06, 0.1), at(0.94, 0.7)), s * 0.16);
-            glass::gradient_fill(p, &body, white(0.22), white(0.04));
+            glass::gradient_fill(p, &body, t.sheen(0.22), t.sheen(0.04));
             pen.outline(body);
             pen.shape(vec![at(0.28, 0.68), at(0.46, 0.68), at(0.24, 0.92)]);
             pen.seg(at(0.5, 0.22), at(0.5, 0.46));
@@ -1042,7 +1021,7 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
         }
         Glyph::Trace => {
             let pts = vec![at(0.12, 0.7), at(0.24, 0.16), at(0.84, 0.3), at(0.74, 0.88)];
-            glass::gradient_fill(p, &pts, glass::alpha(t.subcat[1], 0.3), white(0.03));
+            glass::gradient_fill(p, &pts, glass::alpha(t.subcat[1], 0.3), t.sheen(0.03));
             pen.outline(pts.clone());
             for q in pts {
                 p.rect_filled(Rect::from_center_size(q, vec2(s * 0.14, s * 0.14)), 1.5, t.face);
@@ -1066,8 +1045,8 @@ pub fn draw_glass_glyph(p: &Painter, g: Glyph, r: Rect, t: &Tokens) {
         Glyph::Pointer => {
             // The cursor arrow from the glass references.
             let pts = vec![at(0.2, 0.06), at(0.84, 0.56), at(0.52, 0.6), at(0.34, 0.92)];
-            glass::gradient_fill(p, &[pts[0], pts[1], pts[2]], white(0.3), white(0.06));
-            glass::gradient_fill(p, &[pts[0], pts[2], pts[3]], white(0.3), white(0.06));
+            glass::gradient_fill(p, &[pts[0], pts[1], pts[2]], t.sheen(0.3), t.sheen(0.06));
+            glass::gradient_fill(p, &[pts[0], pts[2], pts[3]], t.sheen(0.3), t.sheen(0.06));
             pen.outline(pts);
             pen.glint(at(0.3, 0.24), s * 0.04);
         }

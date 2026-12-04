@@ -169,8 +169,8 @@ impl<'a> Win<'a> {
             let sheen = Rect::from_min_size(rect.min, vec2(rect.width(), 40.0_f32.min(rect.height())));
             let pts: Vec<egui::Pos2> =
                 crate::glass::rounded(rect, 14.0).into_iter().map(|q| pos2(q.x, q.y.min(sheen.max.y))).collect();
-            crate::glass::gradient_fill(&p, &pts, crate::theme::white(0.05), crate::theme::white(0.0));
-            crate::glass::bevel(&p, rect, 14.0, 0.4, 0.5);
+            crate::glass::gradient_fill(&p, &pts, t.sheen(0.05), t.sheen(0.0));
+            crate::glass::bevel(&p, rect, 14.0, 0.4, 0.5, &t);
             crate::glass::lip(&p, rect, 14.0, 4.0, &t);
             p.add(egui::Shape::Path(egui::epaint::PathShape::closed_line(
                 crate::glass::rounded(rect, 14.0),
@@ -224,7 +224,7 @@ fn caption_box(
         // Round, borderless boxes that light up on hover (close turns rose).
         if resp.hovered() {
             let c = if key == "close" { t.glass_iris[3] } else { t.glass_caption_hover };
-            crate::glass::bead(p, b.center(), 8.5, c);
+            crate::glass::bead(p, b.center(), 8.5, c, &t);
         }
         glyph(p, b.center(), Stroke::new(1.4, if resp.hovered() { t.text } else { t.text_dim }));
         return resp.clicked();
@@ -259,7 +259,7 @@ fn caption(ui: &mut Ui, title: &str, closable: bool, shape: Option<Shape>) -> Ca
         // A glowing iridescent bead instead of the water drop, and quiet title text.
         let c = rect.left_center() + vec2(8.0, 0.0);
         crate::glass::glow(p, c, 10.0, crate::glass::alpha(t.glass_iris[2], 0.5));
-        crate::glass::bead(p, c, 4.5, t.glass_iris[0]);
+        crate::glass::bead(p, c, 4.5, t.glass_iris[0], &t);
         p.with_clip_rect(rect.shrink2(vec2(22.0, 0.0))).text(
             pos2(rect.min.x + 22.0, rect.center().y),
             Align2::LEFT_CENTER,
@@ -267,7 +267,7 @@ fn caption(ui: &mut Ui, title: &str, closable: bool, shape: Option<Shape>) -> Ca
             FontId::proportional(13.5),
             t.text,
         );
-        crate::glass::groove(p, rect.left_bottom() + vec2(0.0, 2.0), rect.right_bottom() + vec2(0.0, 2.0));
+        crate::glass::groove(p, rect.left_bottom() + vec2(0.0, 2.0), rect.right_bottom() + vec2(0.0, 2.0), &t);
     } else {
         if t.bevel {
             crate::widgets::caption_bar(p, rect, "", &t);
